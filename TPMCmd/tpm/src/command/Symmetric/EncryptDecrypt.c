@@ -72,7 +72,7 @@ TPM2_EncryptDecrypt(EncryptDecrypt_In*  in,  // IN: input parameter list
     // should have an iv size same as encryption block size
     keySize   = symKey->publicArea.parameters.symDetail.sym.keyBits.sym;
     alg       = symKey->publicArea.parameters.symDetail.sym.algorithm;
-    blockSize = CryptGetSymmetricBlockSize(alg, keySize);
+    blockSize = CryptoSym_GetBlockSize(alg, keySize);
 
     // reverify the algorithm. This is mainly to keep static analysis tools happy
     if(blockSize == 0)
@@ -109,26 +109,26 @@ TPM2_EncryptDecrypt(EncryptDecrypt_In*  in,  // IN: input parameter list
     if(in->decrypt == YES)
     {
         // Decrypt data to output
-        result = CryptSymmetricDecrypt(out->outData.t.buffer,
-                                       alg,
-                                       keySize,
-                                       key,
-                                       &(out->ivOut),
-                                       mode,
-                                       in->inData.t.size,
-                                       in->inData.t.buffer);
+        result = CryptoSym_Decrypt(out->outData.t.buffer,
+                                   alg,
+                                   keySize,
+                                   key,
+                                   &(out->ivOut),
+                                   mode,
+                                   in->inData.t.size,
+                                   in->inData.t.buffer);
     }
     else
     {
         // Encrypt data to output
-        result = CryptSymmetricEncrypt(out->outData.t.buffer,
-                                       alg,
-                                       keySize,
-                                       key,
-                                       &(out->ivOut),
-                                       mode,
-                                       in->inData.t.size,
-                                       in->inData.t.buffer);
+        result = CryptoSym_Encrypt(out->outData.t.buffer,
+                                   alg,
+                                   keySize,
+                                   key,
+                                   &(out->ivOut),
+                                   mode,
+                                   in->inData.t.size,
+                                   in->inData.t.buffer);
     }
     return result;
 #  endif  // CC_EncryptDecrypt2

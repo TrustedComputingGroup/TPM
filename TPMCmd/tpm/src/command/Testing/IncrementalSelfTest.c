@@ -21,7 +21,7 @@ TPM2_IncrementalSelfTest(IncrementalSelfTest_In*  in,  // IN: input parameter li
     // Call incremental self test function in crypt module. If this function
     // returns TPM_RC_VALUE, it means that an algorithm on the 'toTest' list is
     // not implemented.
-    result = CryptIncrementalSelfTest(&in->toTest, &out->toDoList);
+    result = CryptoCommon_IncrementalSelfTest(&in->toTest, &out->toDoList);
     if(result == TPM_RC_VALUE)
         return TPM_RCS_VALUE + RC_IncrementalSelfTest_toTest;
     return result;

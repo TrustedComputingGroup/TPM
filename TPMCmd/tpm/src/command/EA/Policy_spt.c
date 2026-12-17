@@ -72,40 +72,40 @@ TPM_RC PolicyContextUpdate(
     HASH_STATE hashState;
 
     // Start hash
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     // policyDigest size should always be the digest size of session hash algorithm.
     pAssert_RC(session->u2.policyDigest.t.size
-               == CryptHashGetDigestSize(session->authHashAlg));
+               == CryptoCommon_HashGetDigestSize(session->authHashAlg));
 
     // add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     // add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(commandCode), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(commandCode), commandCode);
 
     // add name if applicable
     if(name != NULL)
-        CryptDigestUpdate2B(&hashState, &name->b);
+        CryptoCommon_DigestUpdate2B(&hashState, &name->b);
 
     // Complete the digest and get the results
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     // If the policy reference is not null, do a second update to the digest.
     if(ref != NULL)
     {
 
         // Start second hash computation
-        CryptHashStart(&hashState, session->authHashAlg);
+        CryptoHash_HashStart(&hashState, session->authHashAlg);
 
         // add policyDigest
-        CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+        CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
         // add policyRef
-        CryptDigestUpdate2B(&hashState, &ref->b);
+        CryptoCommon_DigestUpdate2B(&hashState, &ref->b);
 
         // Complete second digest
-        CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+        CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
     }
     // Deal with the cpHash. If the cpHash value is present
     // then it would have already been checked to make sure that
@@ -166,7 +166,8 @@ ComputeAuthTimeout(SESSION* session,   // IN: the session containing the time
 // Function to reset the policyDigest of a session
 void PolicyDigestClear(SESSION* session)
 {
-    session->u2.policyDigest.t.size = CryptHashGetDigestSize(session->authHashAlg);
+    session->u2.policyDigest.t.size =
+        CryptoCommon_HashGetDigestSize(session->authHashAlg);
     MemorySet(session->u2.policyDigest.t.buffer, 0, session->u2.policyDigest.t.size);
 }
 
@@ -179,43 +180,43 @@ BOOL PolicySptCheckCondition(TPM_EO operation, BYTE* opA, BYTE* opB, UINT16 size
     {
         case TPM_EO_EQ:
             // compare A = B
-            return (UnsignedCompareB(size, opA, size, opB) == 0);
+            return (CryptoCommon_UnsignedCompareB(size, opA, size, opB) == 0);
             break;
         case TPM_EO_NEQ:
             // compare A != B
-            return (UnsignedCompareB(size, opA, size, opB) != 0);
+            return (CryptoCommon_UnsignedCompareB(size, opA, size, opB) != 0);
             break;
         case TPM_EO_SIGNED_GT:
             // compare A > B signed
-            return (SignedCompareB(size, opA, size, opB) > 0);
+            return (CryptoCommon_SignedCompareB(size, opA, size, opB) > 0);
             break;
         case TPM_EO_UNSIGNED_GT:
             // compare A > B unsigned
-            return (UnsignedCompareB(size, opA, size, opB) > 0);
+            return (CryptoCommon_UnsignedCompareB(size, opA, size, opB) > 0);
             break;
         case TPM_EO_SIGNED_LT:
             // compare A < B signed
-            return (SignedCompareB(size, opA, size, opB) < 0);
+            return (CryptoCommon_SignedCompareB(size, opA, size, opB) < 0);
             break;
         case TPM_EO_UNSIGNED_LT:
             // compare A < B unsigned
-            return (UnsignedCompareB(size, opA, size, opB) < 0);
+            return (CryptoCommon_UnsignedCompareB(size, opA, size, opB) < 0);
             break;
         case TPM_EO_SIGNED_GE:
             // compare A >= B signed
-            return (SignedCompareB(size, opA, size, opB) >= 0);
+            return (CryptoCommon_SignedCompareB(size, opA, size, opB) >= 0);
             break;
         case TPM_EO_UNSIGNED_GE:
             // compare A >= B unsigned
-            return (UnsignedCompareB(size, opA, size, opB) >= 0);
+            return (CryptoCommon_UnsignedCompareB(size, opA, size, opB) >= 0);
             break;
         case TPM_EO_SIGNED_LE:
             // compare A <= B signed
-            return (SignedCompareB(size, opA, size, opB) <= 0);
+            return (CryptoCommon_SignedCompareB(size, opA, size, opB) <= 0);
             break;
         case TPM_EO_UNSIGNED_LE:
             // compare A <= B unsigned
-            return (UnsignedCompareB(size, opA, size, opB) <= 0);
+            return (CryptoCommon_UnsignedCompareB(size, opA, size, opB) <= 0);
             break;
         case TPM_EO_BITSET:
             // All bits SET in B are SET in A. ((A&B)=B)

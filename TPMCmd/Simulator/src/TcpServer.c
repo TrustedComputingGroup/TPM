@@ -6,6 +6,14 @@
 //** Includes, Locals, Defines and Function Prototypes
 #include "simulatorPrivate.h"
 
+#include <threads.h>
+
+// Several data races in the core TPM codebase exist due to globals manipulated
+// by both the command and platform handler threads.
+// This mutex prevents the command and platform handler threads from racing on
+// these globals.
+mtx_t cmd_platform_mtx;
+
 // To access key cache control in TPM
 void RsaKeyCacheControl(int state);
 
@@ -65,15 +73,14 @@ static int CreateSocket(
     // On an AMD 5945WX running Linux, without TCP_NODELAY, GetCapability takes
     // ~47000 microseconds end-to-end (from the perspective of the TCP client),
     // and with TCP_NODELAY, GetCapability takes around 100 microseconds instead.
-    int flag = 1;
-    int result = setsockopt(*ListenSocket,
-                            IPPROTO_TCP,
-                            TCP_NODELAY,
-                            (char *) &flag,
-                            sizeof(int));
+    int flag   = 1;
+    int result = setsockopt(
+        *ListenSocket, IPPROTO_TCP, TCP_NODELAY, (char*)&flag, sizeof(int));
     if(result != 0)
     {
-        printf("setsockopt returned 0x%x. Continuing anyway, but performance may be reduced.\n", result);
+        printf("setsockopt returned 0x%x. Continuing anyway, but performance may be "
+               "reduced.\n",
+               result);
     }
 
     // bind the listening socket to the specified port
@@ -114,121 +121,106 @@ static int CreateSocket(
     return 0;
 }
 
-//*** PlatformServer()
-// This function processes incoming platform requests.
-bool PlatformServer(SOCKET s)
+//*** HandlePlatformRequest()
+// This function processes a single incoming platform request.
+// Returns true if the simulator should continue to serve requests.
+bool HandlePlatformRequest(SOCKET s, uint32_t Command)
 {
-    bool     OK = true;
-    uint32_t Command;
+    bool OK = true;
     //
-    for(;;)
+    switch(Command)
     {
-        OK = ReadBytes(s, (char*)&Command, 4);
-        // client disconnected (or other error).  We stop processing this client
-        // and return to our caller who can stop the server or listen for another
-        // connection.
-        if(!OK)
+        case TPM_SIGNAL_POWER_ON:
+            _rpc__Signal_PowerOn(false);
+            break;
+        case TPM_SIGNAL_POWER_OFF:
+            _rpc__Signal_PowerOff();
+            break;
+        case TPM_SIGNAL_RESET:
+            _rpc__Signal_PowerOn(true);
+            break;
+        case TPM_SIGNAL_RESTART:
+            _rpc__Signal_Restart();
+            break;
+        case TPM_SIGNAL_PHYS_PRES_ON:
+            _rpc__Signal_PhysicalPresenceOn();
+            break;
+        case TPM_SIGNAL_PHYS_PRES_OFF:
+            _rpc__Signal_PhysicalPresenceOff();
+            break;
+        case TPM_SIGNAL_CANCEL_ON:
+            _rpc__Signal_CancelOn();
+            break;
+        case TPM_SIGNAL_CANCEL_OFF:
+            _rpc__Signal_CancelOff();
+            break;
+        case TPM_SIGNAL_NV_ON:
+            _rpc__Signal_NvOn();
+            break;
+        case TPM_SIGNAL_NV_OFF:
+            _rpc__Signal_NvOff();
+            break;
+        case TPM_SIGNAL_KEY_CACHE_ON:
+            _rpc__RsaKeyCacheControl(true);
+            break;
+        case TPM_SIGNAL_KEY_CACHE_OFF:
+            _rpc__RsaKeyCacheControl(false);
+            break;
+        case TPM_SESSION_END:
+            // Client signaled end-of-session
+            TpmEndSimulation();
             return true;
-        Command = ntohl(Command);
-        switch(Command)
+        case TPM_STOP:
+            // Client requested the simulator to exit
+            return false;
+        case TPM_TEST_FAILURE_MODE:
+            _rpc__ForceFailureMode();
+            break;
+        case TPM_GET_COMMAND_RESPONSE_SIZES:
+            OK = WriteVarBytes(
+                s, (char*)&CommandResponseSizes, sizeof(CommandResponseSizes));
+            memset(&CommandResponseSizes, 0, sizeof(CommandResponseSizes));
+            if(!OK)
+                return true;
+            break;
+        case TPM_ACT_GET_SIGNALED:
         {
-            case TPM_SIGNAL_POWER_ON:
-                _rpc__Signal_PowerOn(false);
-                break;
-            case TPM_SIGNAL_POWER_OFF:
-                _rpc__Signal_PowerOff();
-                break;
-            case TPM_SIGNAL_RESET:
-                _rpc__Signal_PowerOn(true);
-                break;
-            case TPM_SIGNAL_RESTART:
-                _rpc__Signal_Restart();
-                break;
-            case TPM_SIGNAL_PHYS_PRES_ON:
-                _rpc__Signal_PhysicalPresenceOn();
-                break;
-            case TPM_SIGNAL_PHYS_PRES_OFF:
-                _rpc__Signal_PhysicalPresenceOff();
-                break;
-            case TPM_SIGNAL_CANCEL_ON:
-                _rpc__Signal_CancelOn();
-                break;
-            case TPM_SIGNAL_CANCEL_OFF:
-                _rpc__Signal_CancelOff();
-                break;
-            case TPM_SIGNAL_NV_ON:
-                _rpc__Signal_NvOn();
-                break;
-            case TPM_SIGNAL_NV_OFF:
-                _rpc__Signal_NvOff();
-                break;
-            case TPM_SIGNAL_KEY_CACHE_ON:
-                _rpc__RsaKeyCacheControl(true);
-                break;
-            case TPM_SIGNAL_KEY_CACHE_OFF:
-                _rpc__RsaKeyCacheControl(false);
-                break;
-            case TPM_SESSION_END:
-                // Client signaled end-of-session
-                TpmEndSimulation();
-                return true;
-            case TPM_STOP:
-                // Client requested the simulator to exit
-                return false;
-            case TPM_TEST_FAILURE_MODE:
-                _rpc__ForceFailureMode();
-                break;
-            case TPM_GET_COMMAND_RESPONSE_SIZES:
-                OK = WriteVarBytes(
-                    s, (char*)&CommandResponseSizes, sizeof(CommandResponseSizes));
-                memset(&CommandResponseSizes, 0, sizeof(CommandResponseSizes));
-                if(!OK)
-                    return true;
-                break;
-            case TPM_ACT_GET_SIGNALED:
+            uint32_t actHandle;
+            OK = ReadUINT32(s, &actHandle);
+            if(OK)
             {
-                uint32_t actHandle;
-                OK = ReadUINT32(s, &actHandle);
-                WriteUINT32(s, _rpc__ACT_GetSignaled(actHandle));
-                break;
+                OK = WriteUINT32(s, _rpc__ACT_GetSignaled(actHandle));
             }
-            case TPM_SET_FW_HASH:
-            {
-                uint32_t hash;
-                OK = ReadUINT32(s, &hash);
-                _rpc__SetTpmFirmwareHash(hash);
-                break;
-            }
-            case TPM_SET_FW_SVN:
-            {
-                uint32_t svn;
-                OK = ReadUINT32(s, &svn);
-                _rpc__SetTpmFirmwareSvn((uint16_t)svn);
-                break;
-            }
-            default:
-                printf("Unrecognized platform interface command %d\n", (int)Command);
-                WriteUINT32(s, 1);
-                return true;
+            break;
         }
-        WriteUINT32(s, 0);
+        case TPM_SET_FW_HASH:
+        {
+            uint32_t hash;
+            OK = ReadUINT32(s, &hash);
+            _rpc__SetTpmFirmwareHash(hash);
+            break;
+        }
+        case TPM_SET_FW_SVN:
+        {
+            uint32_t svn;
+            OK = ReadUINT32(s, &svn);
+            _rpc__SetTpmFirmwareSvn((uint16_t)svn);
+            break;
+        }
+        default:
+            printf("Unrecognized platform interface command %d\n", (int)Command);
+            WriteUINT32(s, 1);
+            return true;
     }
+    WriteUINT32(s, 0);
+    return true;
 }
 
 //*** WritePortToFile()
 // This function writes the given port out to a file.
 bool WritePortToFile(const char* filename, int port)
 {
-    FILE* f;
-
-#ifdef _MSC_VER
-#  pragma warning(push)
-#  pragma warning(disable : 4996)
-#endif  // _MSC_VER
-    f = fopen(filename, "w");
-#ifdef _MSC_VER
-#  pragma warning(pop)
-#endif  // _MSC_VER
+    FILE* f = fopen(filename, "w");
     if(f == NULL)
     {
         return false;
@@ -254,7 +246,7 @@ struct platformParameters
 //*** PlatformSvcRoutine()
 // This function is called to set up the socket interfaces to listen for
 // commands.
-DWORD WINAPI PlatformSvcRoutine(LPVOID parms)
+uint32_t WINAPI PlatformSvcRoutine(LPVOID parms)
 {
     struct platformParameters* platformParms = (struct platformParameters*)parms;
     int                        PortNumber    = platformParms->port;
@@ -263,26 +255,30 @@ DWORD WINAPI PlatformSvcRoutine(LPVOID parms)
     struct sockaddr_in         HerAddress;
     int                        res;
     socklen_t                  length;
-    bool                       continueServing;
-    const char*                portFile = "platform.port";
+    bool                       continueServing = true;
+    const char*                portFile        = "platform.port";
+    uint32_t                   Command;
 
     res = CreateSocket(PortNumber, PickPorts, &listenSocket, &PortNumber);
     if(res != 0)
     {
         printf("Could not create platform service socket\n");
-        return res;
+        return (uint32_t)res;
     }
     if(!WritePortToFile(portFile, PortNumber))
     {
         printf("Could not write port to %s\n", portFile);
-        return (DWORD)-1;
+        return (uint32_t)-1;
     }
     // Loop accepting connections one-by-one until we are killed or asked to stop
     // Note the platform service is single-threaded so we don't listen for a new
     // connection until the prior connection drops.
-    do
+    while(continueServing)
     {
-        printf("Platform server listening on port %d\n", PortNumber);
+        if(!Simulator_IsQuiet())
+        {
+            printf("Platform server listening on port %d\n", PortNumber);
+        }
 
         // blocking accept
         length       = sizeof(HerAddress);
@@ -290,19 +286,35 @@ DWORD WINAPI PlatformSvcRoutine(LPVOID parms)
         if(serverSocket == INVALID_SOCKET)
         {
             printf("Accept error.  Error is 0x%x\n", WSAGetLastError());
-            return (DWORD)-1;
+            return (uint32_t)-1;
         }
-        printf("Client accepted\n");
 
-        // normal behavior on client disconnection is to wait for a new client
-        // to connect
-        continueServing = PlatformServer(serverSocket);
+        if(!Simulator_IsQuiet())
+        {
+            printf("Client accepted\n");
+        }
+
+        // For this connection, repeatedly handle commands in a loop until the
+        // client disconnects or asks to shut down the simulator.
+        while(continueServing && ReadUINT32(serverSocket, &Command))
+        {
+            if(mtx_lock(&cmd_platform_mtx) == thrd_success)
+            {
+                continueServing = HandlePlatformRequest(serverSocket, Command);
+                mtx_unlock(&cmd_platform_mtx);
+            }
+            else
+            {
+                printf("Platform service failed to acquire mutex\n");
+                return (uint32_t)-1;
+            }
+        }
         closesocket(serverSocket);
-    } while(continueServing);
+    };
     if(!DeletePortFile(portFile))
     {
         printf("Could not delete %s", portFile);
-        return (DWORD)-1;
+        return (uint32_t)-1;
     }
     free(parms);
     return 0;
@@ -319,6 +331,11 @@ int PlatformSignalService(int PortNumber, bool PickPorts)
     struct platformParameters* parms;
 
     parms = (struct platformParameters*)malloc(sizeof(struct platformParameters));
+    if(parms == NULL)
+    {
+        printf("Could not allocate memory for platform parameters\n");
+        return -1;
+    }
     parms->port      = PortNumber;
     parms->pickPorts = PickPorts;
 #if defined(_MSC_VER)
@@ -341,7 +358,8 @@ int PlatformSignalService(int PortNumber, bool PickPorts)
     pthread_t thread_id;
     int       ret;
 
-    ret = pthread_create(&thread_id, NULL, (void*)PlatformSvcRoutine, (LPVOID)parms);
+    ret = pthread_create(
+        &thread_id, NULL, (void* (*)(void*))PlatformSvcRoutine, (LPVOID)parms);
     if(ret == -1)
     {
         printf("Could not create platform thread: %s\n", strerror(ret));
@@ -361,8 +379,9 @@ int RegularCommandService(int PortNumber, bool PickPorts)
     struct sockaddr_in HerAddress;
     int                res;
     socklen_t          length;
-    bool               continueServing;
-    const char*        portFile = "command.port";
+    bool               continueServing = true;
+    const char*        portFile        = "command.port";
+    uint32_t           Command;
 
     res = CreateSocket(PortNumber, PickPorts, &listenSocket, &PortNumber);
     if(res != 0)
@@ -378,9 +397,12 @@ int RegularCommandService(int PortNumber, bool PickPorts)
     // Loop accepting connections one-by-one until we are killed or asked to stop
     // Note the TPM command service is single-threaded so we don't listen for
     // a new connection until the prior connection drops.
-    do
+    while(continueServing)
     {
-        printf("TPM command server listening on port %d\n", PortNumber);
+        if(!Simulator_IsQuiet())
+        {
+            printf("TPM command server listening on port %d\n", PortNumber);
+        }
 
         // blocking accept
         length       = sizeof(HerAddress);
@@ -390,13 +412,29 @@ int RegularCommandService(int PortNumber, bool PickPorts)
             printf("Accept error.  Error is 0x%x\n", WSAGetLastError());
             return -1;
         }
-        printf("Client accepted\n");
 
-        // normal behavior on client disconnection is to wait for a new client
-        // to connect
-        continueServing = TpmServer(serverSocket);
+        if(!Simulator_IsQuiet())
+        {
+            printf("Client accepted\n");
+        }
+
+        // For this connection, repeatedly handle commands in a loop until the
+        // client disconnects or asks to shut down the simulator.
+        while(continueServing && ReadUINT32(serverSocket, &Command))
+        {
+            if(mtx_lock(&cmd_platform_mtx) == thrd_success)
+            {
+                continueServing = HandleCommandRequest(serverSocket, Command);
+                mtx_unlock(&cmd_platform_mtx);
+            }
+            else
+            {
+                printf("Command service failed to acquire mutex\n");
+                return -1;
+            }
+        }
         closesocket(serverSocket);
-    } while(continueServing);
+    }
 
     if(!DeletePortFile(portFile))
     {
@@ -424,7 +462,7 @@ static unsigned long WINAPI SimulatorTimeServiceRoutine(LPVOID notUsed)
         uint64_t curTime;
 
 #  if defined(_MSC_VER)
-        Sleep((DWORD)timeout);
+        Sleep((uint32_t)timeout);
 #  else
         struct timespec req = {timeout / 1000, (timeout % 1000) * 1000};
         struct timespec rem;
@@ -432,14 +470,23 @@ static unsigned long WINAPI SimulatorTimeServiceRoutine(LPVOID notUsed)
 #  endif  // _MSC_VER
         curTime = _plat__RealTime();
 
-        // May need to issue several ticks if the Sleep() took longer than asked,
-        // or no ticks at all, it Sleep() was interrupted prematurely.
-        while(prevTime < curTime - tick / 2)
+        if(mtx_lock(&cmd_platform_mtx) == thrd_success)
         {
-            //printf("%05lld | %05lld\n",
-            //      prevTime % 100000, (curTime - tick / 2) % 100000);
-            _plat__ACT_Tick();
-            prevTime += (uint64_t)tick;
+            // May need to issue several ticks if the Sleep() took longer than asked,
+            // or no ticks at all, it Sleep() was interrupted prematurely.
+            while(prevTime < curTime - tick / 2)
+            {
+                //printf("%05lld | %05lld\n",
+                //      prevTime % 100000, (curTime - tick / 2) % 100000);
+                _plat__ACT_Tick();
+                prevTime += (uint64_t)tick;
+            }
+            mtx_unlock(&cmd_platform_mtx);
+        }
+        else
+        {
+            printf("SimulatorTimeServiceRoutine failed to acquire mutex\n");
+            return 0;
         }
         // Adjust the next timeout to keep the average interval of one second
         timeout = tick + (prevTime - curTime);
@@ -465,7 +512,10 @@ static int ActTimeService(void)
         HANDLE hThr;
         int    ThreadId;
         //
-        printf("Starting ACT thread...\n");
+        if(!Simulator_IsQuiet())
+        {
+            printf("Starting ACT thread...\n");
+        }
         //  Don't allow ticks to be processed before TPM is manufactured.
         _plat__ACT_EnableTicks(false);
 
@@ -483,8 +533,10 @@ static int ActTimeService(void)
 #  else
         pthread_t thread_id;
         //
-        ret = pthread_create(
-            &thread_id, NULL, (void*)SimulatorTimeServiceRoutine, (LPVOID)NULL);
+        ret = pthread_create(&thread_id,
+                             NULL,
+                             (void* (*)(void*))SimulatorTimeServiceRoutine,
+                             (LPVOID)NULL);
 #  endif  // _MSC_VER
 
         if(ret != 0)
@@ -507,6 +559,12 @@ static int ActTimeService(void)
 int StartTcpServer(int PortNumber, bool PickPorts)
 {
     int res;
+
+    if(mtx_init(&cmd_platform_mtx, mtx_plain) != thrd_success)
+    {
+        printf("Failed to initialize mutex\n");
+        return 1;
+    }
 
 #if ACT_SUPPORT
 #  if !RH_ACT_0
@@ -578,7 +636,10 @@ bool WriteBytes(SOCKET s, char* buffer, int NumBytes)
         {
             if(WSAGetLastError() == 0x2745)
             {
-                printf("Client disconnected\n");
+                if(!Simulator_IsQuiet())
+                {
+                    printf("Client disconnected\n");
+                }
             }
             else
             {
@@ -655,13 +716,13 @@ bool WriteVarBytes(SOCKET s, char* buffer, int BytesToSend)
     return true;
 }
 
-//*** TpmServer()
-// Processing incoming TPM command requests using the protocol / interface
+//*** HandleCommandRequest()
+// Processing a single incoming TPM command request using the protocol / interface
 // defined above.
-bool TpmServer(SOCKET s)
+// Returns true if the simulator should continue to serve requests.
+bool HandleCommandRequest(SOCKET s, uint32_t Command)
 {
     uint32_t    length;
-    uint32_t    Command;
     uint8_t     locality;
     bool        OK;
     int         result;
@@ -669,96 +730,84 @@ bool TpmServer(SOCKET s)
     _IN_BUFFER  InBuffer;
     _OUT_BUFFER OutBuffer;
     //
-    for(;;)
+    switch(Command)
     {
-        OK = ReadBytes(s, (char*)&Command, 4);
-        // client disconnected (or other error).  We stop processing this client
-        // and return to our caller who can stop the server or listen for another
-        // connection.
-        if(!OK)
+        case TPM_SIGNAL_HASH_START:
+            _rpc__Signal_Hash_Start();
+            break;
+        case TPM_SIGNAL_HASH_END:
+            _rpc__Signal_HashEnd();
+            break;
+        case TPM_SIGNAL_HASH_DATA:
+            OK = ReadVarBytes(s, InputBuffer, &length, MAX_BUFFER);
+            if(!OK)
+                return true;
+            InBuffer.Buffer     = (uint8_t*)InputBuffer;
+            InBuffer.BufferSize = length;
+            _rpc__Signal_Hash_Data(InBuffer);
+            break;
+        case TPM_SEND_COMMAND:
+            OK = ReadBytes(s, (char*)&locality, 1);
+            if(!OK)
+                return true;
+            OK = ReadVarBytes(s, InputBuffer, &length, MAX_BUFFER);
+            if(!OK)
+                return true;
+            InBuffer.Buffer      = (uint8_t*)InputBuffer;
+            InBuffer.BufferSize  = length;
+            OutBuffer.BufferSize = MAX_BUFFER;
+            OutBuffer.Buffer     = (_OUTPUT_BUFFER)OutputBuffer;
+            // record the number of bytes in the command if it is the largest
+            // we have seen so far.
+            if(InBuffer.BufferSize > CommandResponseSizes.largestCommandSize)
+            {
+                CommandResponseSizes.largestCommandSize = InBuffer.BufferSize;
+                memcpy(&CommandResponseSizes.largestCommand,
+                       &InputBuffer[6],
+                       sizeof(uint32_t));
+            }
+            _rpc__Send_Command(locality, InBuffer, &OutBuffer);
+            // record the number of bytes in the response if it is the largest
+            // we have seen so far.
+            if(OutBuffer.BufferSize > CommandResponseSizes.largestResponseSize)
+            {
+                CommandResponseSizes.largestResponseSize = OutBuffer.BufferSize;
+                memcpy(&CommandResponseSizes.largestResponse,
+                       &OutputBuffer[6],
+                       sizeof(uint32_t));
+            }
+            OK = WriteVarBytes(s, (char*)OutBuffer.Buffer, OutBuffer.BufferSize);
+            if(!OK)
+                return true;
+            break;
+        case TPM_REMOTE_HANDSHAKE:
+            OK = ReadBytes(s, (char*)&clientVersion, 4);
+            if(!OK)
+                return true;
+            if(clientVersion == 0)
+            {
+                printf("Unsupported client version (0).\n");
+                return true;
+            }
+            OK &= WriteUINT32(s, ServerVersion);
+            OK &= WriteUINT32(s, tpmInRawMode | tpmPlatformAvailable | tpmSupportsPP);
+            break;
+        case TPM_SET_ALTERNATIVE_RESULT:
+            OK = ReadBytes(s, (char*)&result, 4);
+            if(!OK)
+                return true;
+            // Alternative result is not applicable to the simulator.
+            break;
+        case TPM_SESSION_END:
+            // Client signaled end-of-session
             return true;
-        Command = ntohl(Command);
-        switch(Command)
-        {
-            case TPM_SIGNAL_HASH_START:
-                _rpc__Signal_Hash_Start();
-                break;
-            case TPM_SIGNAL_HASH_END:
-                _rpc__Signal_HashEnd();
-                break;
-            case TPM_SIGNAL_HASH_DATA:
-                OK = ReadVarBytes(s, InputBuffer, &length, MAX_BUFFER);
-                if(!OK)
-                    return true;
-                InBuffer.Buffer     = (uint8_t*)InputBuffer;
-                InBuffer.BufferSize = length;
-                _rpc__Signal_Hash_Data(InBuffer);
-                break;
-            case TPM_SEND_COMMAND:
-                OK = ReadBytes(s, (char*)&locality, 1);
-                if(!OK)
-                    return true;
-                OK = ReadVarBytes(s, InputBuffer, &length, MAX_BUFFER);
-                if(!OK)
-                    return true;
-                InBuffer.Buffer      = (uint8_t*)InputBuffer;
-                InBuffer.BufferSize  = length;
-                OutBuffer.BufferSize = MAX_BUFFER;
-                OutBuffer.Buffer     = (_OUTPUT_BUFFER)OutputBuffer;
-                // record the number of bytes in the command if it is the largest
-                // we have seen so far.
-                if(InBuffer.BufferSize > CommandResponseSizes.largestCommandSize)
-                {
-                    CommandResponseSizes.largestCommandSize = InBuffer.BufferSize;
-                    memcpy(&CommandResponseSizes.largestCommand,
-                           &InputBuffer[6],
-                           sizeof(uint32_t));
-                }
-                _rpc__Send_Command(locality, InBuffer, &OutBuffer);
-                // record the number of bytes in the response if it is the largest
-                // we have seen so far.
-                if(OutBuffer.BufferSize > CommandResponseSizes.largestResponseSize)
-                {
-                    CommandResponseSizes.largestResponseSize = OutBuffer.BufferSize;
-                    memcpy(&CommandResponseSizes.largestResponse,
-                           &OutputBuffer[6],
-                           sizeof(uint32_t));
-                }
-                OK = WriteVarBytes(s, (char*)OutBuffer.Buffer, OutBuffer.BufferSize);
-                if(!OK)
-                    return true;
-                break;
-            case TPM_REMOTE_HANDSHAKE:
-                OK = ReadBytes(s, (char*)&clientVersion, 4);
-                if(!OK)
-                    return true;
-                if(clientVersion == 0)
-                {
-                    printf("Unsupported client version (0).\n");
-                    return true;
-                }
-                OK &= WriteUINT32(s, ServerVersion);
-                OK &= WriteUINT32(
-                    s, tpmInRawMode | tpmPlatformAvailable | tpmSupportsPP);
-                break;
-            case TPM_SET_ALTERNATIVE_RESULT:
-                OK = ReadBytes(s, (char*)&result, 4);
-                if(!OK)
-                    return true;
-                // Alternative result is not applicable to the simulator.
-                break;
-            case TPM_SESSION_END:
-                // Client signaled end-of-session
-                return true;
-            case TPM_STOP:
-                // Client requested the simulator to exit
-                return false;
-            default:
-                printf("Unrecognized TPM interface command %d\n", (int)Command);
-                return true;
-        }
-        OK = WriteUINT32(s, 0);
-        if(!OK)
+        case TPM_STOP:
+            // Client requested the simulator to exit
+            return false;
+        default:
+            printf("Unrecognized TPM interface command %d\n", (int)Command);
             return true;
     }
+    WriteUINT32(s, 0);
+    return true;
 }

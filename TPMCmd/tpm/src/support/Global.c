@@ -13,19 +13,9 @@
 // the definition and instance in one file making maintenance easier. The instanced
 // data will still be in the global.obj file.
 //
-// The OIDs.h file works in a way that is similar to the Global.h with the definition
-// of the values in OIDs.h such that they are instanced in global.obj. The macros
-// that are defined in Global.h are used in OIDs.h in the same way as they are in
-// Global.h.
-
 //** Defines and Includes
 #define GLOBAL_C
 #include "Tpm.h"
-#include "OIDs.h"
-
-#if CC_CertifyX509
-#  include "X509.h"
-#endif  // CC_CertifyX509
 
 // Global string constants for consistency in KDF function calls.
 // These string constants are shared across functions to make sure that they
@@ -43,7 +33,7 @@
         TPM2B b;                                                    \
     } TPM2B_##name##_;                                              \
     const TPM2B_##name##_ name##_data = {{sizeof(value), {value}}}; \
-    const TPM2B*          name        = &name##_data.b
+    const TPM2B* const    name        = &name##_data.b
 
 TPM2B_STRING(PRIMARY_OBJECT_CREATION, "Primary Object Creation");
 TPM2B_STRING(CFB_KEY, "CFB");
@@ -66,21 +56,21 @@ TPM2B_STRING(OAEP_TEST_STRING, "OAEP Test Value");
 #endif  // ENABLE_SELF_TESTS
 
 //*** g_rcIndex[]
-const UINT16 g_rcIndex[15]  = {TPM_RC_1,
-                               TPM_RC_2,
-                               TPM_RC_3,
-                               TPM_RC_4,
-                               TPM_RC_5,
-                               TPM_RC_6,
-                               TPM_RC_7,
-                               TPM_RC_8,
-                               TPM_RC_9,
-                               TPM_RC_A,
-                               TPM_RC_B,
-                               TPM_RC_C,
-                               TPM_RC_D,
-                               TPM_RC_E,
-                               TPM_RC_F};
+const UINT16 g_rcIndex[15]   = {TPM_RC_1,
+                                TPM_RC_2,
+                                TPM_RC_3,
+                                TPM_RC_4,
+                                TPM_RC_5,
+                                TPM_RC_6,
+                                TPM_RC_7,
+                                TPM_RC_8,
+                                TPM_RC_9,
+                                TPM_RC_A,
+                                TPM_RC_B,
+                                TPM_RC_C,
+                                TPM_RC_D,
+                                TPM_RC_E,
+                                TPM_RC_F};
 
-BOOL         g_manufactured = FALSE;
+BOOL         g_manufactured  = FALSE;
 BOOL         g_initCompleted = FALSE;

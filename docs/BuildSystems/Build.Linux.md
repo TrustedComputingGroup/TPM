@@ -25,6 +25,53 @@ Similarly to the Windows build, if you enable SM{2,3,4} algorithms in `TpmProfil
 the build may fail because of missing `SM{2,3,4}.h` headers. In this case you will
 need to manually copy them over from OpenSSL's `include/crypt` folder.
 
+## SymCrypt
+
+You will need to build SymCrypt from source (https://github.com/microsoft/SymCrypt).
+Clone and build SymCrypt using `cmake`, e.g.,
+
+```
+# run from top-level reference code dir
+mkdir -p external/symcrypt
+git clone https://github.com/microsoft/SymCrypt external/symcrypt
+pushd external/symcrypt
+cmake --preset Linux_AMD64_GCC_Debug -DSYMCRYPT_FIPS_BUILD=OFF
+cmake --build build/cmake/Linux_AMD64_GCC_Debug -j
+popd
+```
+
+Note: `-DSYMCRYPT_FIPS_BUILD=OFF` is an optional flag that disables some
+FIPS-related post-processing steps that require pip and pyelftools to be
+installed. They are unnecessary for building the TPM.
+
+Use the `cryptoLib` and `SYMCRYPT_x_DIR` cache variables to build the TPM
+reference code targeting the SymCrypt bindings and the SymCrypt libraries built
+above, e.g., a preset that looks like:
+
+```json
+{
+    "name": "DebugSymcrypt",
+    "displayName": "DebugSymcrypt",
+    "description": "Debug build with Symcrypt",
+    "binaryDir": "${sourceDir}/out/build/${presetName}",
+    "cacheVariables": {
+        "CMAKE_C_FLAGS": "-Wall -Oz -fno-asynchronous-unwind-tables",
+        "CMAKE_EXE_LINKER_FLAGS": "",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_TOOLCHAIN_FILE": "",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}",
+        "SYMCRYPT_INCLUDE_DIR": "${sourceDir}/../external/symcrypt/inc",  
+        "SYMCRYPT_LIB_DIR": "${sourceDir}/../external/symcrypt/build/cmake/Linux_AMD64_GCC_Debug/lib",
+        "cryptoLib_Symmetric": "SymCrypt",
+        "cryptoLib_Hash": "SymCrypt",
+        "cryptoLib_RSA": "SymCrypt",
+        "cryptoLib_ECC": "SymCrypt",
+        "cryptoLib_MLKEM": "SymCrypt",
+        "cryptoLib_MLDSA": "SymCrypt"
+    }
+}
+```
+
 ## Cross-Compiling for Big-Endian Architectures
 
 NOTE: These intructions are not optimized, they are the notes of one successful

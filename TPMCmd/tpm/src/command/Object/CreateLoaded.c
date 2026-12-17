@@ -102,8 +102,8 @@ TPM2_CreateLoaded(CreateLoaded_In*  in,  // IN: input parameter list
 
         // SP800-108 is the only KDF supported by this implementation and there is
         // no default hash algorithm.
-        pAssert_RC(scheme->details.xor.hashAlg != TPM_ALG_NULL
-                   && scheme->details.xor.kdf == TPM_ALG_KDF1_SP800_108);
+        pAssert_RC(scheme->details.xor_.hashAlg != TPM_ALG_NULL
+                   && scheme->details.xor_.kdf == TPM_ALG_KDF1_SP800_108);
         // Don't derive RSA keys
         if(publicArea->type == TPM_ALG_RSA)
             return TPM_RCS_TYPE + RC_CreateLoaded_inPublic;
@@ -122,13 +122,13 @@ TPM2_CreateLoaded(CreateLoaded_In*  in,  // IN: input parameter list
         if(result != TPM_RC_SUCCESS)
             return result;
         // Set up the KDF for object generation
-        DRBG_InstantiateSeededKdf((KDF_STATE*)rand,
-                                  scheme->details.xor.hashAlg,
-                                  scheme->details.xor.kdf,
-                                  &parent->sensitive.sensitive.bits.b,
-                                  &labelContext.label.b,
-                                  &labelContext.context.b,
-                                  TPM_MAX_DERIVATION_BITS);
+        CryptoRand_DRBG_InstantiateSeededKdf((KDF_STATE*)rand,
+                                             scheme->details.xor_.hashAlg,
+                                             scheme->details.xor_.kdf,
+                                             &parent->sensitive.sensitive.bits.b,
+                                             &labelContext.label.b,
+                                             &labelContext.context.b,
+                                             TPM_MAX_DERIVATION_BITS);
         // Clear the sensitive size so that the creation functions will not try
         // to use this value.
         in->inSensitive.sensitive.data.t.size = 0;
@@ -161,7 +161,7 @@ TPM2_CreateLoaded(CreateLoaded_In*  in,  // IN: input parameter list
 
             // If so, use the primary seed and the digest of the template
             // to seed the DRBG
-            result = DRBG_InstantiateSeeded(
+            result = CryptoRand_DRBG_InstantiateSeeded(
                 (DRBG_STATE*)rand,
                 &primary_seed.b,
                 PRIMARY_OBJECT_CREATION,
@@ -180,8 +180,8 @@ TPM2_CreateLoaded(CreateLoaded_In*  in,  // IN: input parameter list
     }
     // Internal data update
     // Create the object
-    result = CryptCreateObject(newObject, &in->inSensitive.sensitive, rand);
-    DRBG_Uninstantiate((DRBG_STATE*)rand);
+    result = CryptoCommon_CreateObject(newObject, &in->inSensitive.sensitive, rand);
+    CryptoRand_DRBG_Uninstantiate((DRBG_STATE*)rand);
     if(result != TPM_RC_SUCCESS)
         return result;
     // if this is not a Primary key and not a derived key, then return the sensitive
@@ -189,7 +189,8 @@ TPM2_CreateLoaded(CreateLoaded_In*  in,  // IN: input parameter list
     if(parent != NULL && !derivation)
     {
         // Prepare output private data from sensitive
-        result = SensitiveToPrivate(&newObject->sensitive,
+        result = SensitiveToPrivate(publicArea,
+                                    &newObject->sensitive,
                                     &newObject->name,
                                     parent,
                                     newObject->publicArea.nameAlg,

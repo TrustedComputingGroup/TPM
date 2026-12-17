@@ -6,6 +6,24 @@
 #ifndef _ATTEST_SPT_FP_H_
 #define _ATTEST_SPT_FP_H_
 
+//***SelectAttestSignScheme()
+// Selects the signing scheme for an attestation command.
+// This must be separate from CryptoCommon_SelectSignScheme() because the PQC
+// schemes must not be recognized by TPM2_Sign().
+//  Return Type: BOOL
+//      TRUE(1)         scheme selected
+//      FALSE(0)        'scheme' is not usable with the signing key
+BOOL SelectAttestSignScheme(OBJECT*          signObject,  // IN: signing key
+                            TPMT_SIG_SCHEME* scheme       // IN/OUT: signing scheme
+);
+
+//***AttestHashAlg()
+// Returns the hash algorithm used for a digest the TPM computes as part of an
+// attestation, or TPM_ALG_NULL if the key and scheme provide none.
+TPMI_ALG_HASH AttestHashAlg(OBJECT*          signObject,  // IN: signing key
+                            TPMT_SIG_SCHEME* scheme       // IN: signing scheme
+);
+
 //***FillInAttestInfo()
 // Fill in common fields of TPMS_ATTEST structure.
 void FillInAttestInfo(

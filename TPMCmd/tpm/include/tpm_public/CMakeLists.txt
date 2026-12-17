@@ -5,6 +5,7 @@ add_library(Tpm_Public_Headers INTERFACE)
 # add subdirectory.
 add_library(Tpm_Public_Headers::Tpm_Public_Headers ALIAS Tpm_Public_Headers)
 target_link_libraries(Tpm_Public_Headers INTERFACE TpmConfiguration)
+target_link_libraries(Tpm_Public_Headers INTERFACE Tpm_CryptoLib_RSA_${cryptoLib_RSA}_Headers)
 
 # refer to .. in the build interface to cause include files to get the same
 # directory view as the install interface where the public headers are
@@ -16,7 +17,11 @@ target_include_directories(${PROJECT_NAME}
 )
 
 # create install and export information for downstream projects to use
-install_and_export_config_targets(${PROJECT_NAME})
+install_and_export_config_targets(${PROJECT_NAME}
+    DEPENDS
+        TpmConfiguration
+        Tpm_CryptoLib_RSA_${cryptoLib_RSA}_Headers
+)
 
 ##############################################################
 # BEGIN --- install the header files provided by this project.
@@ -34,7 +39,6 @@ install(FILES
         ${CMAKE_CURRENT_SOURCE_DIR}/MinMax.h
         ${CMAKE_CURRENT_SOURCE_DIR}/tpm_debug.h
         ${CMAKE_CURRENT_SOURCE_DIR}/tpm_public.h
-        ${CMAKE_CURRENT_SOURCE_DIR}/tpm_radix.h
         ${CMAKE_CURRENT_SOURCE_DIR}/TpmAlgorithmDefines.h
         ${CMAKE_CURRENT_SOURCE_DIR}/TPMB.h
         ${CMAKE_CURRENT_SOURCE_DIR}/TpmCalculatedAttributes.h

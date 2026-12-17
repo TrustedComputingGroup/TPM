@@ -4,9 +4,6 @@
   * [See Also](#see-also)
   * [Overview](#overview)
   * [Math Library Code Layers](#math-library-code-layers)
-  * [Math Library Interface](#math-library-interface)
-  * [Function Naming](#function-naming)
-    * [Function Examples](#function-examples)
 * [Data Types](#data-types)
   * [Reserved for future use](#reserved-for-future-use)
   * [Requirements for Externally Defined Types](#requirements-for-externally-defined-types)
@@ -46,54 +43,8 @@ FUNCTIONS, and ONLY in the area of the Math Library.  In particular, different
 conventions apply to data types, file names, and so forth due to pre-existing
 naming in the reference code.
 
-At the highest level there are three _layers_, which are provided by separate
-static libraries:
-
-| Layer Prefix | Provider | Meaning                                                                                                                         |
-| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Crypt        | Core     | Highest layer Cryptographic operations, operating on TPM Specific types.  E.g. CryptEccEncrypt.                                 |
-| Tpm          | Core     | Crypto implementation provided by the Core TPM Library, typically operating on raw numbers.  e.g. TpmEcc_ValidateSignatureEcdsa |
-| Ext          | varies   | Math and ECC implementation provided by the External Math library(-ies)                                                         |
-
-Within the `Tpm` and `Ext` layer there are multiple _sublayers_.  The `Crypt`
-layer has no sublayer, but calls the `Tpm` or `Ext` layers directly.
-
-| SubLayer | Meaning                                             |
-| :------- | :-------------------------------------------------- |
-| Math     | Generic math functionality used by both ECC and RSA |
-| Ecc      | ECC Related functionality (points, curves, etc.)    |
-| Rsa      | RSA related functionality (primes, exponents, etc.) |
-
-As a shorthand, the rest of this file will frequently refer to the `Ext` library
-as `MATH_LIB` to distinguish it from the `SYM_LIB`  or `HASH_LIB` libraries.  In
-practice the implementer may decide to provide the `Ext` asymmetric layers
-(Math, Ecc, Rsa) as multiple static libraries, but this documentation refers to
-them being in a single library for convenience and does not always differentiate
-the sub-layers.
-
-## Math Library Interface
-
-The primary interface file for the Math Library is contained in
-[MathLibraryInterface.h](../TPMCmd/tpm/../../../TPMCmd/tpm/cryptolibs/common/include/MathLibraryInterface.h)
-This document is accessory documentation to that file, which should be
-considered the relevant source of truth.
-
-## Function Naming
-
-The name of each Function will consist of several parts:
-
-* a prefix+sublayer combination, followed by
-* an underscore, followed by
-* function name
-
-### Function Examples
-
-| Function Name                 | Layer                                              |
-| :---------------------------- | :------------------------------------------------- |
-| `ExtMath_SizeInBits`          | External Asymmetric Support Library, Math Sublayer |
-| `TpmMath_IsProbablyPrime`     | Core TPM library, Math Sublayer                    |
-
-`Tpm*` functions expect to be implemented in terms of `Ext*` functions.
+As discussed in [TPM Crypto Libraries](Tpm.Crypto.Libraries.md), the Math
+interface functions have the prefix `TpmMath_`.
 
 # Data Types
 
@@ -102,7 +53,6 @@ the TPM specification, and used in Part 3, such as:
 
 * `TPM2B_DIGEST`
 * `TPM2B_PUBLIC_KEY_RSA`
-* `TPMU_ASYM_SCHEME`
 * etc.
 
 A design goal for the interface between the `Core` library and `MATH_LIB`

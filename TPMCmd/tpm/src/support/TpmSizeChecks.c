@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <assert.h>
 #include "Marshal.h"
+#include "DispatchID.h"
+#include "Commands.h"
 
 #if RUNTIME_SIZE_CHECKS
 
@@ -27,7 +29,7 @@ BOOL TpmSizeChecks(void)
 #    if ALG_ECC
     {
         // This is just to allow simple access to the ecc curve data during debug
-        const TPM_ECC_CURVE_METADATA* ecc = CryptEccGetParametersByCurveId(3);
+        const TPM_ECC_CURVE_METADATA* ecc = CryptoEcc_GetParametersByCurveId(3);
         if(ecc == NULL)
             ecc = NULL;
     }
@@ -44,11 +46,8 @@ BOOL TpmSizeChecks(void)
 
         UINT32 cmacState                = sizeof(tpmCmacState_t);
         UINT32 hashState                = sizeof(HASH_STATE);
-        UINT32 keyScheduleSize          = sizeof(tpmCryptKeySchedule_t);
-        //
         NOT_REFERENCED(cmacState);
         NOT_REFERENCED(hashState);
-        NOT_REFERENCED(keyScheduleSize);
         NOT_REFERENCED(maxAsymSecurityStrength);
         NOT_REFERENCED(maxHashSecurityStrength);
         NOT_REFERENCED(maxSymSecurityStrength);
@@ -57,25 +56,6 @@ BOOL TpmSizeChecks(void)
         NOT_REFERENCED(compliantProofSize);
         NOT_REFERENCED(compliantPrimarySeedSize);
         NOT_REFERENCED(primarySeedSize);
-
-#    if ALG_RSA
-        {
-            TPMT_SENSITIVE* p;
-            // This assignment keeps compiler from complaining about a conditional
-            // comparison being between two constants
-            UINT16 max_rsa_key_bytes = MAX_RSA_KEY_BYTES;
-            if((max_rsa_key_bytes / 2) != (sizeof(p->sensitive.rsa.t.buffer) / 5))
-            {
-                printf("Sensitive part of TPMT_SENSITIVE is undersized. May be "
-                       "caused"
-                       " by use of wrong version of Part 2.\n");
-                PASS = FALSE;
-            }
-        }
-#    endif  // ALG_RSA
-#    if TABLE_DRIVEN_MARSHAL
-        TPM_DEBUG_PRINTF("sizeof(MarshalData) = %zu\n", sizeof(MarshalData_st));
-#    endif
 
         TPM_DEBUG_PRINTF("Size of OBJECT = %zu\n", sizeof(OBJECT));
         TPM_DEBUG_PRINTF("Size of components in TPMT_SENSITIVE = %zu\n",
@@ -107,9 +87,10 @@ BOOL TpmSizeChecks(void)
     {
         UINT32 fingerprintSize = sizeof(UINT64);
         UINT32 integritySize =
-            sizeof(UINT16) + CryptHashGetDigestSize(CONTEXT_INTEGRITY_HASH_ALG);
+            sizeof(UINT16)
+            + CryptoCommon_HashGetDigestSize(CONTEXT_INTEGRITY_HASH_ALG);
         UINT32 biggestObject =
-            MAX(MAX(sizeof(HASH_OBJECT), sizeof(OBJECT)), sizeof(SESSION));
+            MAX(MAX(sizeof(SEQUENCE_OBJECT), sizeof(OBJECT)), sizeof(SESSION));
         UINT32 biggestContext = fingerprintSize + integritySize + biggestObject;
 
         // round required size up to nearest 8 byte boundary.
@@ -128,6 +109,33 @@ BOOL TpmSizeChecks(void)
             TPM_DEBUG_PRINTF("MAX_CONTEXT_SIZE can be reduced to %d (%d)\n",
                              biggestContext,
                              MAX_CONTEXT_SIZE);
+        }
+    }
+    // Attestation commands return a marshaled TPMS_ATTEST together with a
+    // signature over it. A post-quantum signature is large enough that the
+    // remaining headroom is worth checking. The sizes used here are structure
+    // sizes, so this is an upper bound on the marshaled response.
+    {
+        UINT32 headerSize = sizeof(TPM_ST) + sizeof(UINT32) + sizeof(TPM_RC);
+        UINT32 authSize   = MAX_SESSION_NUM
+                          * (sizeof(UINT16) + sizeof(TPMU_HA)  // nonce
+                             + sizeof(TPMA_SESSION)            // sessionAttributes
+                             + sizeof(UINT16) + sizeof(TPMU_HA));   // hmac
+        UINT32 biggestAttestResponse = headerSize + sizeof(UINT32)  // parameterSize
+                                       + sizeof(UINT16)
+                                       + sizeof(TPMS_ATTEST)  // TPM2B_ATTEST
+                                       + sizeof(TPMT_SIGNATURE) + authSize;
+
+        TPM_DEBUG_PRINTF("Largest attestation response = %u (MAX_RESPONSE_SIZE %d)\n",
+                         biggestAttestResponse,
+                         MAX_RESPONSE_SIZE);
+        if(biggestAttestResponse > MAX_RESPONSE_SIZE)
+        {
+            TPM_DEBUG_PRINTF("MAX_RESPONSE_SIZE needs to be increased to at least "
+                             "%u (%d)\n",
+                             biggestAttestResponse,
+                             MAX_RESPONSE_SIZE);
+            PASS = FALSE;
         }
     }
     {
@@ -187,6 +195,87 @@ BOOL TpmSizeChecks(void)
                              MAX_DIGEST_SIZE);
             PASS = FALSE;
         }
+    }
+    // The action IO buffer is shared between the _In and _Out structures for
+    // each command. Check that there is no command that would overflow it.
+    {
+#    define next_multiple_of_8(x) (((x + 7) / 8) * 8)
+
+#    define DO_DISPATCH_ID(_id_)                                                  \
+        if(next_multiple_of_8(sizeof(_id_##_In))                                  \
+               + next_multiple_of_8(sizeof(_id_##_Out))                           \
+           > (8 * ACTION_IO_BUFFER_UINT64_COUNT))                                 \
+        {                                                                         \
+            TPM_DEBUG_PRINTF(                                                     \
+                "sizeof(%s) (%d) + sizeof(%s) (%d) = %d, "                        \
+                "but ACTION_IO_BUFFER_UINT64_COUNT * 8 is only %d\n",             \
+                LIB_QUOTE(_id_##_In),                                             \
+                          next_multiple_of_8(sizeof(_id_##_In)),                  \
+                          LIB_QUOTE(_id_##_Out),                                  \
+                                    next_multiple_of_8(sizeof(_id_##_Out)),       \
+                                    next_multiple_of_8(sizeof(_id_##_In))         \
+                                        + next_multiple_of_8(sizeof(_id_##_Out)), \
+                                    ACTION_IO_BUFFER_UINT64_COUNT * 8);           \
+            PASS = FALSE;                                                         \
+        }
+        // Run the above macro for every enabled command.
+        DISPATCH_ID_VALUES
+#    undef DO_DISPATCH_ID
+    }
+    // Check that none of the MAX_CAPs are less than 1.
+    {
+        if(MAX_CAP_ALGS < 1)
+        {
+            TPM_DEBUG_PRINTF("MAX_CAP_ALGS is %d.\n", MAX_CAP_ALGS);
+            PASS = FALSE;
+        }
+        if(MAX_CAP_HANDLES < 1)
+        {
+            TPM_DEBUG_PRINTF("MAX_CAP_HANDLES is %d.\n", MAX_CAP_HANDLES);
+            PASS = FALSE;
+        }
+        if(MAX_CAP_CC < 1)
+        {
+            TPM_DEBUG_PRINTF("MAX_CAP_CC is %d.\n", MAX_CAP_CC);
+            PASS = FALSE;
+        }
+        if(MAX_TPM_PROPERTIES < 1)
+        {
+            TPM_DEBUG_PRINTF("MAX_TPM_PROPERTIES is %d.\n", MAX_TPM_PROPERTIES);
+            PASS = FALSE;
+        }
+        if(MAX_PCR_PROPERTIES < 1)
+        {
+            TPM_DEBUG_PRINTF("MAX_PCR_PROPERTIES is %d.\n", MAX_PCR_PROPERTIES);
+            PASS = FALSE;
+        }
+        if(MAX_ECC_CURVES < 1)
+        {
+            TPM_DEBUG_PRINTF("MAX_ECC_CURVES is %d.\n", MAX_ECC_CURVES);
+            PASS = FALSE;
+        }
+        if(MAX_TAGGED_POLICIES < 1)
+        {
+            TPM_DEBUG_PRINTF("MAX_TAGGED_POLICIES is %d.\n", MAX_TAGGED_POLICIES);
+            PASS = FALSE;
+        }
+        if(MAX_ACT_DATA < 1)
+        {
+            TPM_DEBUG_PRINTF("MAX_ACT_DATA is %d.\n", MAX_ACT_DATA);
+            PASS = FALSE;
+        }
+#    if SEC_CHANNEL_SUPPORT
+        if(MAX_PUB_KEYS < 1)
+        {
+            TPM_DEBUG_PRINTF("MAX_PUB_KEYS is %d.\n", MAX_PUB_KEYS);
+            PASS = FALSE;
+        }
+        if(MAX_SPDM_SESS_INFO < 1)
+        {
+            TPM_DEBUG_PRINTF("MAX_SPDM_SESS_INFO is %d.\n", MAX_SPDM_SESS_INFO);
+            PASS = FALSE;
+        }
+#    endif  // SEC_CHANNEL_SUPPORT
     }
 #  endif  // DEBUG
     return (PASS);

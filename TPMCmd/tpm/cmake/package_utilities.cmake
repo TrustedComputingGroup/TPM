@@ -22,9 +22,34 @@ endfunction()
 # declare install folders, and create the package config files for the current project to be used
 # by downstream projects.
 function(install_and_export_config_targets SomeProjectName)
+    # Populate ARG_DEPENDS for the benefit of Package_Config.in.cmake
+    # This is needed for ./scripts/nix/cmake_parts.sh
+    cmake_parse_arguments(ARG "" "" "DEPENDS" ${ARGN})
     if (NOT CMAKE_INSTALL_INCLUDEDIR)
         message(FATAL_ERROR "install_and_export_config_targets expects GNUInstallDirs to have been setup.")
     endif()
+    # Check that there were no other arguments passed to install_and_export_config_targets
+    # besides dependencies.
+    if(ARG_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "Unknown arguments: ${ARG_UNPARSED_ARGUMENTS}")
+    endif()
+
+    # Resolve aliases so that downstream builds can find them with find_dependency()
+    # TODO: This shouldn't be needed after we clean up the Ossl ALIAS targets.
+    set(_resolved_depends)
+    foreach(_dep IN LISTS ARG_DEPENDS)
+        if(TARGET "${_dep}")
+            get_target_property(_aliased "${_dep}" ALIASED_TARGET)
+            if(_aliased)
+                set(_dep "${_aliased}")
+            endif()
+        endif()
+        list(APPEND _resolved_depends "${_dep}")
+    endforeach()
+    if(_resolved_depends)
+        list(REMOVE_DUPLICATES _resolved_depends)
+    endif()
+    set(ARG_DEPENDS "${_resolved_depends}")
 
     install(TARGETS ${SomeProjectName}
             EXPORT ${SomeProjectName}Targets
@@ -77,4 +102,18 @@ function(export_targets_cmake_file SomeProjectName)
             NAMESPACE ${SomeProjectName}::
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/${SomeProjectName}/cmake
     )
+endfunction()
+
+# Export INTERFACE wrapper packages that forward to TargetName so per-interface
+# crypto library names (e.g., Tpm_CryptoLib_Hash_Ossl_Headers as part of
+# Tpm_CryptoLib_Ossl_Headers) exist as real find_package/find_dependency
+# packages instead of ALIASes.
+function(export_forwarding_interface_packages TargetName)
+    foreach(_pkg_name IN LISTS ARGN)
+        add_library(${_pkg_name} INTERFACE)
+        add_library(${_pkg_name}::${_pkg_name} ALIAS ${_pkg_name})
+        target_link_libraries(${_pkg_name} INTERFACE ${TargetName})
+        install_and_export_config_targets(${_pkg_name} DEPENDS ${TargetName})
+        export_targets_cmake_file(${_pkg_name})
+    endforeach()
 endfunction()

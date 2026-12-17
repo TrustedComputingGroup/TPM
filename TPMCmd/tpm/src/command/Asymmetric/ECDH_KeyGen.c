@@ -32,23 +32,21 @@ TPM2_ECDH_KeyGen(ECDH_KeyGen_In*  in,  // IN: input parameter list
     {
         TPMT_PUBLIC* keyPublic = &eccKey->publicArea;
         // Create ephemeral ECC key
-        result = CryptEccNewKeyPair(&out->pubPoint.point,
-                                    &sensitive,
-                                    keyPublic->parameters.eccDetail.curveID);
+        result = CryptoEcc_NewKeyPair(&out->pubPoint.point,
+                                      &sensitive,
+                                      keyPublic->parameters.eccDetail.curveID);
         if(result == TPM_RC_SUCCESS)
         {
             // Compute Z
-            result = CryptEccPointMultiply(&out->zPoint.point,
-                                           keyPublic->parameters.eccDetail.curveID,
-                                           &keyPublic->unique.ecc,
-                                           &sensitive,
-                                           NULL,
-                                           NULL);
+            result = CryptoEcc_PointMultiply(&out->zPoint.point,
+                                             keyPublic->parameters.eccDetail.curveID,
+                                             &keyPublic->unique.ecc,
+                                             &sensitive);
             // The point in the key is not on the curve. Indicate
             // that the key is bad.
             if(result == TPM_RC_ECC_POINT)
                 return TPM_RCS_KEY + RC_ECDH_KeyGen_keyHandle;
-            // The other possible error from CryptEccPointMultiply is
+            // The other possible error from TpmEcc_PointMultiply is
             // TPM_RC_NO_RESULT indicating that the multiplication resulted in
             // the point at infinity, so get a new random key and start over
             // BTW, this never happens.

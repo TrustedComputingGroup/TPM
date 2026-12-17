@@ -12,14 +12,15 @@
 #elif defined(__unix__) || defined(__APPLE__)
 #endif
 
-//*** PlatformServer()
-// This function processes incoming platform requests.
-bool PlatformServer(SOCKET s);
+//*** HandlePlatformRequest()
+// This function processes a single incoming platform request.
+// Returns true if the simulator should continue to serve requests.
+bool HandlePlatformRequest(SOCKET s, uint32_t Command);
 
 //*** PlatformSvcRoutine()
 // This function is called to set up the socket interfaces to listen for
 // commands.
-DWORD WINAPI PlatformSvcRoutine(LPVOID port);
+uint32_t WINAPI PlatformSvcRoutine(LPVOID port);
 
 //*** PlatformSignalService()
 // This function starts a new thread waiting for platform signals.
@@ -72,10 +73,11 @@ bool ReadVarBytes(SOCKET s, char* buffer, uint32_t* BytesReceived, int MaxLen);
 // in network byte order (big-endian).
 bool WriteVarBytes(SOCKET s, char* buffer, int BytesToSend);
 
-//*** TpmServer()
-// Processing incoming TPM command requests using the protocol / interface
+//*** HandleCommandRequest()
+// Processing a single incoming TPM command request using the protocol / interface
 // defined above.
-bool TpmServer(SOCKET s);
+// Returns true if the simulator should continue to serve requests.
+bool HandleCommandRequest(SOCKET s, uint32_t Command);
 
 //** From TPMCmdp.c
 
@@ -172,6 +174,10 @@ void _rpc__SetTpmFirmwareHash(uint32_t hash);
 void _rpc__SetTpmFirmwareSvn(uint16_t svn);
 
 //** From TPMCmds.c
+
+//*** Simulator_IsQuiet()
+// Returns true if informational logging should be suppressed.
+bool Simulator_IsQuiet(void);
 
 //*** main()
 // This is the main entry point for the simulator.

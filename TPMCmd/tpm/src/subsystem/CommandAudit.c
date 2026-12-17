@@ -214,7 +214,7 @@ void CommandAuditGetDigest(TPM2B_DIGEST* digest  // OUT: command digest
     HASH_STATE    hashState;
 
     // Start hash
-    digest->t.size = CryptHashStart(&hashState, gp.auditHashAlg);
+    digest->t.size = CryptoHash_HashStart(&hashState, gp.auditHashAlg);
 
     // Add command code
     for(commandIndex = 0; commandIndex < COMMAND_COUNT; commandIndex++)
@@ -222,12 +222,13 @@ void CommandAuditGetDigest(TPM2B_DIGEST* digest  // OUT: command digest
         if(CommandAuditIsRequired(commandIndex))
         {
             commandCode = GetCommandCode(commandIndex);
-            CryptDigestUpdateInt(&hashState, sizeof(commandCode), commandCode);
+            CryptoCommon_DigestUpdateInt(
+                &hashState, sizeof(commandCode), commandCode);
         }
     }
 
     // Complete hash
-    CryptHashEnd2B(&hashState, &digest->b);
+    CryptoCommon_HashEnd2B(&hashState, &digest->b);
 
     return;
 }

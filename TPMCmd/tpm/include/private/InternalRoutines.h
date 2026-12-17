@@ -45,10 +45,6 @@
 #include "Response_fp.h"
 #include "CommandDispatcher_fp.h"
 
-#ifdef CC_AC_Send
-#  include "AC_spt_fp.h"
-#endif  // CC_AC_Send
-
 // Miscellaneous
 #include "Bits_fp.h"
 #include "AlgorithmCap_fp.h"
@@ -57,41 +53,23 @@
 #include "Memory_fp.h"
 #include "ResponseCodeProcessing_fp.h"
 
-// Asymmetric Support library Interface
-// TODO_RENAME_INC_FOLDER: needs a component prefix
-// Math interface must be included before other Crypt headers to define types
-#include <MathLibraryInterface.h>
-
 // Internal cryptographic functions
-#include "Ticket_fp.h"
-#include "CryptUtil_fp.h"
-#include "CryptHash_fp.h"
-#include "CryptSym_fp.h"
-#include "CryptPrime_fp.h"
-#include "CryptRand_fp.h"
-#include "CryptSelfTest_fp.h"
-#include "MathOnByteBuffers_fp.h"
-#include "CryptSym_fp.h"
-#include "AlgorithmTests_fp.h"
-
-#if ALG_RSA
-#  include "CryptRsa_fp.h"
-#  include "CryptPrimeSieve_fp.h"
-#endif
-
-#if ALG_ECC
-#  include "CryptEccMain_fp.h"
-#  include "CryptEccSignature_fp.h"
-#  include "CryptEccKeyExchange_fp.h"
-#  include "CryptEccCrypt_fp.h"
-#endif
-
-#if CC_MAC || CC_MAC_Start
-#  include "CryptSmac_fp.h"
-#  if ALG_CMAC
-#    include "CryptCmac_fp.h"
-#  endif
-#endif
+#include "CryptoEcc_Interface.h"
+#include "CryptoHash_Interface.h"
+#include "CryptoKdf_Interface.h"
+#if ALG_MLDSA
+#  include "CryptoMldsa_Interface.h"
+#endif  // ALG_MLDSA
+#if ALG_MLKEM
+#  include "CryptoMlkem_Interface.h"
+#endif  // ALG_MLKEM
+#include "CryptoRand_Interface.h"
+#include "CryptoRsa_Interface.h"
+#include "CryptoSym_Interface.h"
+#include "SelfTest.h"
+#include "CryptoUtil.h"
+#include "CryptKem.h"
+#include "CryptSigSequence.h"
 
 // Linkage to platform functions
 // TODO_RENAME_INC_FOLDER:platform_interface refers to the TPM_CoreLib platform interface

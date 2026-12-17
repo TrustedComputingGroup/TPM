@@ -5,7 +5,6 @@
 #include "AlgorithmCap_fp.h"
 #include "CommandAudit_fp.h"
 #include "CommandCodeAttributes_fp.h"
-#include "CryptEccMain_fp.h"
 #include "Handle_fp.h"
 #include "NvDynamic_fp.h"
 #include "Object_fp.h"
@@ -28,9 +27,12 @@
 //      TPM_RC_SIZE         'operandB' is larger than the size of the capability
 //                          data minus 'offset'.
 TPM_RC
-TPM2_PolicyCapability(PolicyCapability_In* in  // IN: input parameter list
-)
+TPM2_PolicyCapability(PolicyCapability_In* in,   // IN: input parameter list
+                      PolicyCapability_Out* out) // OUT: Empty
 {
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
+
     union
     {
         TPMS_ALG_PROPERTY      alg;
@@ -68,8 +70,9 @@ TPM2_PolicyCapability(PolicyCapability_In* in  // IN: input parameter list
                 if(AlgorithmCapGetOneImplemented((TPM_ALG_ID)in->property,
                                                  &propertyUnion.alg))
                 {
-                    propertySize = TPMS_ALG_PROPERTY_Marshal(
+                    TPMS_ALG_PROPERTY_Marshal(
                         &propertyUnion.alg, &buffer, &bufferSize);
+                    propertySize = (UINT16)(sizeof(propertyData) - bufferSize);
                 }
                 break;
             case TPM_CAP_HANDLES:
@@ -108,7 +111,8 @@ TPM2_PolicyCapability(PolicyCapability_In* in  // IN: input parameter list
                 if(foundHandle)
                 {
                     TPM_HANDLE handle = (TPM_HANDLE)in->property;
-                    propertySize = TPM_HANDLE_Marshal(&handle, &buffer, &bufferSize);
+                    TPM_HANDLE_Marshal(&handle, &buffer, &bufferSize);
+                    propertySize = (UINT16)(sizeof(propertyData) - bufferSize);
                 }
                 break;
             }
@@ -116,22 +120,25 @@ TPM2_PolicyCapability(PolicyCapability_In* in  // IN: input parameter list
                 if(CommandCapGetOneCC((TPM_CC)in->property,
                                       &propertyUnion.commandAttributes))
                 {
-                    propertySize = TPMA_CC_Marshal(
+                    TPMA_CC_Marshal(
                         &propertyUnion.commandAttributes, &buffer, &bufferSize);
+                    propertySize = (UINT16)(sizeof(propertyData) - bufferSize);
                 }
                 break;
             case TPM_CAP_PP_COMMANDS:
                 if(PhysicalPresenceCapGetOneCC((TPM_CC)in->property))
                 {
-                    TPM_CC cc    = (TPM_CC)in->property;
-                    propertySize = TPM_CC_Marshal(&cc, &buffer, &bufferSize);
+                    TPM_CC cc = (TPM_CC)in->property;
+                    TPM_CC_Marshal(&cc, &buffer, &bufferSize);
+                    propertySize = (UINT16)(sizeof(propertyData) - bufferSize);
                 }
                 break;
             case TPM_CAP_AUDIT_COMMANDS:
                 if(CommandAuditCapGetOneCC((TPM_CC)in->property))
                 {
-                    TPM_CC cc    = (TPM_CC)in->property;
-                    propertySize = TPM_CC_Marshal(&cc, &buffer, &bufferSize);
+                    TPM_CC cc = (TPM_CC)in->property;
+                    TPM_CC_Marshal(&cc, &buffer, &bufferSize);
+                    propertySize = (UINT16)(sizeof(propertyData) - bufferSize);
                 }
                 break;
             // NOTE: TPM_CAP_PCRS can't work for PolicyCapability since CAP_PCRS
@@ -139,26 +146,28 @@ TPM2_PolicyCapability(PolicyCapability_In* in  // IN: input parameter list
             case TPM_CAP_PCR_PROPERTIES:
                 if(PCRGetProperty((TPM_PT_PCR)in->property, &propertyUnion.pcrSelect))
                 {
-                    propertySize = TPMS_TAGGED_PCR_SELECT_Marshal(
+                    TPMS_TAGGED_PCR_SELECT_Marshal(
                         &propertyUnion.pcrSelect, &buffer, &bufferSize);
+                    propertySize = (UINT16)(sizeof(propertyData) - bufferSize);
                 }
                 break;
             case TPM_CAP_TPM_PROPERTIES:
                 if(TPMCapGetOneProperty((TPM_PT)in->property,
                                         &propertyUnion.tpmProperty))
                 {
-                    propertySize = TPMS_TAGGED_PROPERTY_Marshal(
+                    TPMS_TAGGED_PROPERTY_Marshal(
                         &propertyUnion.tpmProperty, &buffer, &bufferSize);
+                    propertySize = (UINT16)(sizeof(propertyData) - bufferSize);
                 }
                 break;
 #  if ALG_ECC
             case TPM_CAP_ECC_CURVES:
             {
                 TPM_ECC_CURVE curve = (TPM_ECC_CURVE)in->property;
-                if(CryptCapGetOneECCCurve(curve))
+                if(CryptoEcc_CapGetOneECCCurve(curve))
                 {
-                    propertySize =
-                        TPM_ECC_CURVE_Marshal(&curve, &buffer, &bufferSize);
+                    TPM_ECC_CURVE_Marshal(&curve, &buffer, &bufferSize);
+                    propertySize = (UINT16)(sizeof(propertyData) - bufferSize);
                 }
                 break;
             }
@@ -169,8 +178,9 @@ TPM2_PolicyCapability(PolicyCapability_In* in  // IN: input parameter list
                 if(PermanentHandleGetOnePolicy((TPM_HANDLE)in->property,
                                                &propertyUnion.policy))
                 {
-                    propertySize = TPMS_TAGGED_POLICY_Marshal(
+                    TPMS_TAGGED_POLICY_Marshal(
                         &propertyUnion.policy, &buffer, &bufferSize);
+                    propertySize = (UINT16)(sizeof(propertyData) - bufferSize);
                 }
                 break;
 #  if ACT_SUPPORT
@@ -180,8 +190,8 @@ TPM2_PolicyCapability(PolicyCapability_In* in  // IN: input parameter list
                     return TPM_RCS_VALUE + RC_PolicyCapability_property;
                 if(ActGetOneCapability((TPM_HANDLE)in->property, &propertyUnion.act))
                 {
-                    propertySize = TPMS_ACT_DATA_Marshal(
-                        &propertyUnion.act, &buffer, &bufferSize);
+                    TPMS_ACT_DATA_Marshal(&propertyUnion.act, &buffer, &bufferSize);
+                    propertySize = (UINT16)(sizeof(propertyData) - bufferSize);
                 }
                 break;
 #  endif  // ACT_SUPPORT
@@ -230,41 +240,41 @@ TPM2_PolicyCapability(PolicyCapability_In* in  // IN: input parameter list
     // Internal Data Update
 
     // Start argument hash
-    argHash.t.size = CryptHashStart(&hashState, session->authHashAlg);
+    argHash.t.size = CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add operandB
-    CryptDigestUpdate2B(&hashState, &in->operandB.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &in->operandB.b);
 
     //  add offset
-    CryptDigestUpdateInt(&hashState, sizeof(UINT16), in->offset);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(UINT16), in->offset);
 
     //  add operation
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_EO), in->operation);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_EO), in->operation);
 
     //  add capability
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CAP), in->capability);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CAP), in->capability);
 
     //  add property
-    CryptDigestUpdateInt(&hashState, sizeof(UINT32), in->property);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(UINT32), in->property);
 
     //  complete argument digest
-    CryptHashEnd2B(&hashState, &argHash.b);
+    CryptoCommon_HashEnd2B(&hashState, &argHash.b);
 
     // Update policyDigest
     //  Start digest
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     //  add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     //  add argument digest
-    CryptDigestUpdate2B(&hashState, &argHash.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &argHash.b);
 
     // complete the digest
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     return TPM_RC_SUCCESS;
 }

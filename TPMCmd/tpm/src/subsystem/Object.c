@@ -11,21 +11,25 @@
 // and the fields the two types share have to land on the same offsets. Both
 // properties are relied on by the casts and partial copies below and in
 // ContextSave.c, so they are checked here rather than left to comments.
-MUST_BE(sizeof(HASH_OBJECT) <= sizeof(OBJECT));
+//
+// This has a strange side effect: if you disable RSA, ECC, ML-DSA and ML-KEM,
+// you cannot enable more than one hash algorithm or else SEQUENCE_OBJECT gets
+// too big. This is an edge case that we'd like to clean up.
+// 185TODO: Clean this up, deleting casts between OBJECT* and SEQUENCE_OBJECT*
+MUST_BE(sizeof(SEQUENCE_OBJECT) <= sizeof(OBJECT));
 // ObjectContextLoad reads 'attributes' before it knows which of the two types it
 // has, which only works if that field starts at offset zero in both.
 MUST_BE(offsetof(OBJECT, attributes) == 0);
-MUST_BE(offsetof(HASH_OBJECT, attributes) == 0);
-MUST_BE(offsetof(HASH_OBJECT, type) == offsetof(OBJECT, publicArea.type));
-MUST_BE(offsetof(HASH_OBJECT, nameAlg) == offsetof(OBJECT, publicArea.nameAlg));
-MUST_BE(offsetof(HASH_OBJECT, objectAttributes)
+MUST_BE(offsetof(SEQUENCE_OBJECT, attributes) == 0);
+MUST_BE(offsetof(SEQUENCE_OBJECT, type) == offsetof(OBJECT, publicArea.type));
+MUST_BE(offsetof(SEQUENCE_OBJECT, nameAlg) == offsetof(OBJECT, publicArea.nameAlg));
+MUST_BE(offsetof(SEQUENCE_OBJECT, objectAttributes)
         == offsetof(OBJECT, publicArea.objectAttributes));
-MUST_BE(offsetof(HASH_OBJECT, auth) == offsetof(OBJECT, publicArea.authPolicy));
-// A saved sequence context is restored as the bytes preceding 'state' plus an
-// import of 'state' itself, so a member added after 'state' would silently not
-// be restored. Requiring 'state' to be last makes that a build break instead.
-MUST_BE(offsetof(HASH_OBJECT, state) + sizeof(((HASH_OBJECT*)0)->state)
-        == sizeof(HASH_OBJECT));
+MUST_BE(offsetof(SEQUENCE_OBJECT, auth) == offsetof(OBJECT, publicArea.authPolicy));
+// SEQUENCE_OBJECT is copied directly on context save and load, so verify that
+// 'state' is the final member with no trailing fields.
+MUST_BE(offsetof(SEQUENCE_OBJECT, state) + sizeof(((SEQUENCE_OBJECT*)0)->state)
+        == sizeof(SEQUENCE_OBJECT));
 
 //** Functions
 
@@ -110,14 +114,16 @@ BOOL IsObjectPresent(TPMI_DH_OBJECT handle  // IN: handle to be checked
 // This function is used to check if the object is a sequence object. This function
 // should not be called if the handle does not reference a loaded object.
 //  Return Type: BOOL
-//      TRUE(1)         object is an HMAC, hash, or event sequence object
-//      FALSE(0)        object is not an HMAC, hash, or event sequence object
+//      TRUE(1)         object is an HMAC, hash, event, signing, or verification
+//                      sequence object
+//      FALSE(0)        object is not a sequence object
 BOOL ObjectIsSequence(OBJECT* object  // IN: handle to be checked
 )
 {
     pAssert_BOOL(object != NULL);
     return (object->attributes.hmacSeq == SET || object->attributes.hashSeq == SET
-            || object->attributes.eventSeq == SET);
+            || object->attributes.eventSeq == SET || object->attributes.signSeq == SET
+            || object->attributes.verifySeq == SET);
 }
 
 //*** HandleToObject()
@@ -213,7 +219,9 @@ OBJECT* FindEmptyObjectSlot(TPMI_DH_OBJECT* handle  // OUT: (optional)
         if(object->attributes.occupied == CLEAR)
         {
             if(handle)
+            {
                 *handle = i + TRANSIENT_FIRST;
+            }
             // Initialize the object
             ObjectFlush(object);
             object->hierarchy = TPM_RH_NULL;
@@ -356,7 +364,8 @@ ObjectLoad(OBJECT* object,           // IN: pointer to object slot
     {
         // For any sensitive area, make sure that the seedSize is no larger than the
         // digest size of nameAlg
-        if(sensitive->seedValue.t.size > CryptHashGetDigestSize(publicArea->nameAlg))
+        if(sensitive->seedValue.t.size
+           > CryptoCommon_HashGetDigestSize(publicArea->nameAlg))
             return TPM_RCS_KEY_SIZE + blameSensitive;
         // Check attributes and schemes for consistency
         // For the purposes of attributes validation on this non-primary object,
@@ -386,8 +395,8 @@ ObjectLoad(OBJECT* object,           // IN: pointer to object slot
                parent->publicArea.objectAttributes, TPMA_OBJECT, fixedTPM)))
     {
         // Do the cryptographic key validation
-        result =
-            CryptValidateKeys(publicArea, sensitive, blamePublic, blameSensitive);
+        result = CryptoCommon_ValidateKeys(
+            publicArea, sensitive, blamePublic, blameSensitive);
         if(result != TPM_RC_SUCCESS)
             return result;
     }
@@ -398,7 +407,7 @@ ObjectLoad(OBJECT* object,           // IN: pointer to object slot
     // whenever it is loaded
     if((publicArea->type == TPM_ALG_RSA) && (sensitive != NULL))
     {
-        result = CryptRsaLoadPrivateExponent(publicArea, sensitive);
+        result = CryptoRsa_LoadPrivateExponent(publicArea, sensitive);
         if(result != TPM_RC_SUCCESS)
             return result;
     }
@@ -427,12 +436,12 @@ ObjectLoad(OBJECT* object,           // IN: pointer to object slot
 // are used by the normal objects so that a sequence object is not inadvertently
 // used for an operation that is not appropriate for a sequence.
 //
-static HASH_OBJECT* AllocateSequenceSlot(
+static SEQUENCE_OBJECT* AllocateSequenceSlot(
     TPM_HANDLE* newHandle,  // OUT: receives the allocated handle
     TPM2B_AUTH* auth        // IN: the authValue for the slot
 )
 {
-    HASH_OBJECT* object = (HASH_OBJECT*)ObjectAllocateSlot(newHandle);
+    SEQUENCE_OBJECT* object = (SEQUENCE_OBJECT*)ObjectAllocateSlot(newHandle);
     //
     if(object != NULL)
     {
@@ -476,30 +485,55 @@ ObjectCreateHMACSequence(
     TPMI_DH_OBJECT* newHandle   // OUT: HMAC sequence object handle
 )
 {
-    HASH_OBJECT* hmacObject;
+    SEQUENCE_OBJECT* hmacObject;
+    TPM2B*           sensitiveBuffer;
+    HMAC_STATE       hmacState;
     //
     // Try to allocate a slot for new object
     hmacObject = AllocateSequenceSlot(newHandle, auth);
 
     if(hmacObject == NULL)
+    {
         return TPM_RC_OBJECT_MEMORY;
+    }
     // Set HMAC sequence bit
     hmacObject->attributes.hmacSeq = SET;
 
+    switch(keyObject->sensitive.sensitiveType)
+    {
+#  if ALG_KEYEDHASH
+        case TPM_ALG_KEYEDHASH:
+            sensitiveBuffer = &keyObject->sensitive.sensitive.bits.b;
+            break;
+#  endif  // ALG_KEYEDHASH
+#  if ALG_SYMCIPHER
+        case TPM_ALG_SYMCIPHER:
+            sensitiveBuffer = &keyObject->sensitive.sensitive.sym.b;
+            break;
+#  endif  // ALG_SYMCIPHER
+        default:
+            // Trying to create a MAC sequence with an unsupported type of object.
+            FAIL_RC(FATAL_ERROR_INTERNAL);
+    }
+
 #  if !SMAC_IMPLEMENTED
-    if(CryptHmacStart(&hmacObject->state.hmacState,
-                      hashAlg,
-                      keyObject->sensitive.sensitive.bits.b.size,
-                      keyObject->sensitive.sensitive.bits.b.buffer)
+    NOT_REFERENCED(sensitiveBuffer);
+    if(CryptoHash_HmacStart(&hmacState,
+                            hashAlg,
+                            keyObject->sensitive.sensitive.bits.b.size,
+                            keyObject->sensitive.sensitive.bits.b.buffer)
        == 0)
 #  else
-    if(CryptMacStart(&hmacObject->state.hmacState,
-                     &keyObject->publicArea.parameters,
-                     hashAlg,
-                     &keyObject->sensitive.sensitive.any.b)
+    if(CryptoHash_MacStart(
+           &hmacState, &keyObject->publicArea.parameters, hashAlg, sensitiveBuffer)
        == 0)
 #  endif  // SMAC_IMPLEMENTED
+    {
+        ObjectFlush((OBJECT*)hmacObject);
         return TPM_RC_FAILURE;
+    }
+    CryptoHash_ExportHmacState(&hmacState, &hmacObject->state.hmac);
+    MemorySet(&hmacState, 0, sizeof(hmacState));
     return TPM_RC_SUCCESS;
 }
 #endif
@@ -514,16 +548,20 @@ ObjectCreateHashSequence(TPMI_ALG_HASH   hashAlg,   // IN: hash algorithm
                          TPMI_DH_OBJECT* newHandle  // OUT: sequence object handle
 )
 {
-    HASH_OBJECT* hashObject = AllocateSequenceSlot(newHandle, auth);
+    SEQUENCE_OBJECT* sequenceObject = AllocateSequenceSlot(newHandle, auth);
+    HASH_STATE       hashState;
     //
     // See if slot allocated
-    if(hashObject == NULL)
+    if(sequenceObject == NULL)
+    {
         return TPM_RC_OBJECT_MEMORY;
+    }
     // Set hash sequence bit
-    hashObject->attributes.hashSeq = SET;
+    sequenceObject->attributes.hashSeq = SET;
 
     // Start hash for hash sequence
-    CryptHashStart(&hashObject->state.hashState[0], hashAlg);
+    CryptoHash_HashStart(&hashState, hashAlg);
+    CryptoHash_ExportState(&hashState, &sequenceObject->state.hash[0]);
 
     return TPM_RC_SUCCESS;
 }
@@ -537,48 +575,186 @@ ObjectCreateEventSequence(TPM2B_AUTH*     auth,      // IN: authValue
                           TPMI_DH_OBJECT* newHandle  // OUT: sequence object handle
 )
 {
-    HASH_OBJECT* hashObject = AllocateSequenceSlot(newHandle, auth);
-    UINT32       count;
-    TPM_ALG_ID   hash;
+    SEQUENCE_OBJECT* sequenceObject = AllocateSequenceSlot(newHandle, auth);
+    UINT32           count;
+    TPM_ALG_ID       hash;
     //
     // See if slot allocated
-    if(hashObject == NULL)
+    if(sequenceObject == NULL)
+    {
         return TPM_RC_OBJECT_MEMORY;
+    }
     // Set the event sequence attribute
-    hashObject->attributes.eventSeq = SET;
+    sequenceObject->attributes.eventSeq = SET;
 
     // Initialize hash states for each implemented PCR algorithms
-    for(count = 0; (hash = CryptHashGetAlgByIndex(count)) != TPM_ALG_NULL; count++)
-        CryptHashStart(&hashObject->state.hashState[count], hash);
+    for(count = 0; (hash = CryptoHash_GetAlgByIndex(count)) != TPM_ALG_NULL; count++)
+    {
+        HASH_STATE hashState;
+        CryptoHash_HashStart(&hashState, hash);
+        CryptoHash_ExportState(&hashState, &sequenceObject->state.hash[count]);
+    }
     return TPM_RC_SUCCESS;
 }
 
-//*** ObjectTerminateEvent()
+#if CC_SignSequenceStart
+//*** ObjectCreateSignSequence()
+// This function creates a signing sequence object.
+//
+//  Return Type: TPM_RC
+//      TPM_RC_OBJECT_MEMORY        if there is no free slot for an object
+//      TPM_RC_SIZE                 'context' is too large for the scheme
+//      TPM_RC_FAILURE              the sequence could not be started
+TPM_RC
+ObjectCreateSignSequence(
+    OBJECT*              signKey,   // IN: the key that will complete the sequence
+    TPM2B_AUTH*          auth,      // IN: authValue for use of the sequence
+    TPM2B_SIGNATURE_CTX* context,   // IN: additional signing context
+    TPMI_DH_OBJECT*      newHandle  // OUT: sequence object handle
+)
+{
+    SEQUENCE_OBJECT*   sequenceObject = AllocateSequenceSlot(newHandle, auth);
+    SIGNATURE_SEQUENCE sequence;
+    TPM_RC             result;
+    //
+    // See if slot allocated
+    if(sequenceObject == NULL)
+    {
+        return TPM_RC_OBJECT_MEMORY;
+    }
+
+    sequenceObject->attributes.signSeq = SET;
+    result = CryptoCommon_SignSequenceBegin(&sequence, signKey, &context->b);
+    if(result == TPM_RC_SUCCESS)
+    {
+        result =
+            CryptoCommon_SignSequenceExport(&sequence, &sequenceObject->state.sign);
+    }
+    CryptoCommon_SignSequenceFree(&sequence);
+    if(result != TPM_RC_SUCCESS)
+    {
+        ObjectFlush((OBJECT*)sequenceObject);
+    }
+    return result;
+}
+
+//*** ObjectSignSequenceUpdate()
+// This function adds data to a signing sequence object.
+//  Return Type: TPM_RC
+//      TPM_RC_FAILURE              the sequence could not be updated
+TPM_RC
+ObjectSignSequenceUpdate(SEQUENCE_OBJECT*  sequenceObject,  // IN/OUT: the sequence
+                         TPM2B_MAX_BUFFER* buffer           // IN: data to add
+)
+{
+    SIGNATURE_SEQUENCE sequence;
+    TPM_RC             result;
+    //
+    pAssert_RC(sequenceObject->attributes.signSeq == SET);
+
+    result = CryptoCommon_SignSequenceImport(&sequenceObject->state.sign, &sequence);
+    if(result == TPM_RC_SUCCESS)
+    {
+        result = CryptoCommon_SignSequenceUpdate2B(&sequence, &buffer->b);
+    }
+    if(result == TPM_RC_SUCCESS)
+    {
+        result =
+            CryptoCommon_SignSequenceExport(&sequence, &sequenceObject->state.sign);
+    }
+    CryptoCommon_SignSequenceFree(&sequence);
+    return result;
+}
+#endif  // CC_SignSequenceStart
+
+#if CC_VerifySequenceStart
+//*** ObjectCreateVerifySequence()
+// This function creates a signature verification sequence object.
+//
+//  Return Type: TPM_RC
+//      TPM_RC_OBJECT_MEMORY        if there is no free slot for an object
+//      TPM_RC_SIZE                 'context' is too large for the scheme
+//      TPM_RC_FAILURE              the sequence could not be started
+TPM_RC
+ObjectCreateVerifySequence(
+    OBJECT*              signKey,   // IN: the key that will verify the signature
+    TPM2B_AUTH*          auth,      // IN: authValue for use of the sequence
+    TPM2B_SIGNATURE_CTX* context,   // IN: additional signing context
+    TPMI_DH_OBJECT*      newHandle  // OUT: sequence object handle
+)
+{
+    SEQUENCE_OBJECT*      sequenceObject = AllocateSequenceSlot(newHandle, auth);
+    VERIFICATION_SEQUENCE sequence;
+    TPM_RC                result;
+    //
+    // See if slot allocated
+    if(sequenceObject == NULL)
+    {
+        return TPM_RC_OBJECT_MEMORY;
+    }
+
+    sequenceObject->attributes.verifySeq = SET;
+    result = CryptoCommon_VerifySequenceBegin(&sequence, signKey, &context->b);
+    if(result == TPM_RC_SUCCESS)
+    {
+        result = CryptoCommon_VerifySequenceExport(&sequence,
+                                                   &sequenceObject->state.verify);
+    }
+    CryptoCommon_VerifySequenceFree(&sequence);
+    if(result != TPM_RC_SUCCESS)
+    {
+        ObjectFlush((OBJECT*)sequenceObject);
+    }
+
+    return result;
+}
+
+//*** ObjectVerifySequenceUpdate()
+// This function adds data to a signature verification sequence object.
+//  Return Type: TPM_RC
+//      TPM_RC_FAILURE              the sequence could not be updated
+TPM_RC
+ObjectVerifySequenceUpdate(SEQUENCE_OBJECT*  sequenceObject,  // IN/OUT: the sequence
+                           TPM2B_MAX_BUFFER* buffer           // IN: data to add
+)
+{
+    VERIFICATION_SEQUENCE sequence;
+    TPM_RC                result;
+    //
+    pAssert_RC(sequenceObject->attributes.verifySeq == SET);
+
+    result =
+        CryptoCommon_VerifySequenceImport(&sequenceObject->state.verify, &sequence);
+    if(result == TPM_RC_SUCCESS)
+    {
+        result = CryptoCommon_VerifySequenceUpdate2B(&sequence, &buffer->b);
+    }
+    if(result == TPM_RC_SUCCESS)
+    {
+        result = CryptoCommon_VerifySequenceExport(&sequence,
+                                                   &sequenceObject->state.verify);
+    }
+    CryptoCommon_VerifySequenceFree(&sequence);
+    return result;
+}
+#endif  // CC_VerifySequenceStart
+
+//*** ObjectTerminateDRTMEvent()
 // This function is called to close out the event sequence and clean up the hash
 // context states.
-void ObjectTerminateEvent(void)
+void ObjectTerminateDRTMEvent(void)
 {
-    HASH_OBJECT* hashObject;
-    int          count;
-    BYTE         buffer[MAX_DIGEST_SIZE];
+    SEQUENCE_OBJECT* sequenceObject;
 
-    // Will trigger failure if g_DRTMHandle is invalid, and this function
+    // will trigger failure if g_DRTMHandle is invalid, and this function
     // becomes a no-op after that.
-    hashObject = (HASH_OBJECT*)HandleToObject(g_DRTMHandle);
+    sequenceObject = (SEQUENCE_OBJECT*)HandleToObject(g_DRTMHandle);
 
     // Don't assume that this is a proper sequence object
-    if(hashObject && hashObject->attributes.eventSeq)
+    if(sequenceObject && sequenceObject->attributes.eventSeq)
     {
-        // If it is, close any open hash contexts. This is done in case
-        // the cryptographic implementation has some context values that need to be
-        // cleaned up (hygiene).
-        //
-        for(count = 0; CryptHashGetAlgByIndex(count) != TPM_ALG_NULL; count++)
-        {
-            CryptHashEnd(&hashObject->state.hashState[count], 0, buffer);
-        }
-        // Flush sequence object. If this fails, the calling code will
-        // check for failure mode.
+        // Flush sequence object.  If this fails, the calling code will
+        // check for failure mode
         FlushObject(g_DRTMHandle);
     }
     g_DRTMHandle = TPM_RH_UNASSIGNED;
@@ -600,17 +776,14 @@ OBJECT* ObjectContextLoad(
     // Try to allocate a slot for new object
     if(newObject != NULL)
     {
-        // The attributes are the first member of both OBJECT and HASH_OBJECT,
+        // The attributes are the first member of both OBJECT and SEQUENCE_OBJECT,
         // so they can be read before it is known which one was saved.
         MemoryCopy(newObject, object, sizeof(OBJECT_ATTRIBUTES));
         // See if this is a sequence object
         if(ObjectIsSequence(newObject))
         {
-            // Copy the fields that precede the running state, then import the
-            // state itself. Anything placed after 'state' in HASH_OBJECT would
-            // not be restored here.
-            MemoryCopy(newObject, object, offsetof(HASH_OBJECT, state));
-            SequenceDataImport((HASH_OBJECT*)newObject, (HASH_OBJECT_BUFFER*)object);
+            // Sequence objects are stored in exported form at rest, so copy directly.
+            MemoryCopy(newObject, object, sizeof(SEQUENCE_OBJECT));
         }
         else
         {
@@ -654,15 +827,21 @@ void ObjectFlushHierarchy(TPMI_RH_HIERARCHY hierarchy  // IN: hierarchy to be fl
             {
                 case TPM_RH_PLATFORM:
                     if(s_objects[i].attributes.ppsHierarchy == SET)
+                    {
                         ObjectFlush(&s_objects[i]);
+                    }
                     break;
                 case TPM_RH_OWNER:
                     if(s_objects[i].attributes.spsHierarchy == SET)
+                    {
                         ObjectFlush(&s_objects[i]);
+                    }
                     break;
                 case TPM_RH_ENDORSEMENT:
                     if(s_objects[i].attributes.epsHierarchy == SET)
+                    {
                         ObjectFlush(&s_objects[i]);
+                    }
                     break;
                 default:
                     FAIL(FATAL_ERROR_INTERNAL);
@@ -737,7 +916,7 @@ TPM2B_NAME* ObjectComputeName(UINT32     size,  // IN: the size of the area to d
 )
 {
     // Hash the publicArea into the name buffer leaving room for the nameAlg
-    name->t.size = CryptHashBlock(
+    name->t.size = CryptoCommon_HashBlock(
         nameAlg, size, publicArea, sizeof(name->t.name) - 2, &name->t.name[2]);
     // set the nameAlg
     UINT16_TO_BYTE_ARRAY(nameAlg, name->t.name);
@@ -756,7 +935,8 @@ TPM2B_NAME* PublicMarshalAndComputeName(
     // format for a TPM2B_PUBLIC is a structure and not a simple BYTE buffer.
     TPM2B_TEMPLATE marshaled;  // this is big enough to hold a
                                //  marshaled TPMT_PUBLIC
-    BYTE* buffer = (BYTE*)&marshaled.t.buffer;
+    BYTE* buffer     = (BYTE*)&marshaled.t.buffer;
+    INT32 bufferSize = sizeof(marshaled.t.buffer);
     //
     // if the nameAlg is NULL then there is no name.
     if(publicArea->nameAlg == TPM_ALG_NULL)
@@ -764,7 +944,8 @@ TPM2B_NAME* PublicMarshalAndComputeName(
     else
     {
         // Marshal the public area into its canonical form
-        marshaled.t.size = TPMT_PUBLIC_Marshal(publicArea, &buffer, NULL);
+        TPMT_PUBLIC_Marshal(publicArea, &buffer, &bufferSize);
+        marshaled.t.size = (UINT16)(sizeof(marshaled.t.buffer) - bufferSize);
         // and compute the name
         ObjectComputeName(
             marshaled.t.size, marshaled.t.buffer, publicArea->nameAlg, name);
@@ -796,16 +977,17 @@ void ComputeQualifiedName(
         //      QN_A = hash_A (QN of parent || NAME_A)
 
         // Start hash
-        qualifiedName->t.size = CryptHashStart(&hashState, nameAlg);
+        qualifiedName->t.size = CryptoHash_HashStart(&hashState, nameAlg);
 
         // Add parent's qualified name
-        CryptDigestUpdate2B(&hashState, &parentName.b);
+        CryptoCommon_DigestUpdate2B(&hashState, &parentName.b);
 
         // Add self name
-        CryptDigestUpdate2B(&hashState, &name->b);
+        CryptoCommon_DigestUpdate2B(&hashState, &name->b);
 
         // Complete hash leaving room for the name algorithm
-        CryptHashEnd(&hashState, qualifiedName->t.size, &qualifiedName->t.name[2]);
+        CryptoHash_HashEnd(
+            &hashState, qualifiedName->t.size, &qualifiedName->t.name[2]);
         UINT16_TO_BYTE_ARRAY(nameAlg, qualifiedName->t.name);
         qualifiedName->t.size += 2;
     }
@@ -815,7 +997,8 @@ void ComputeQualifiedName(
 //*** ObjectIsStorage()
 // This function determines if an object has the attributes associated
 // with a parent. A parent is an asymmetric or symmetric block cipher key
-// that has its 'restricted' and 'decrypt' attributes SET, and 'sign' CLEAR.
+// that has its 'restricted' and 'decrypt' attributes SET, and 'sign' CLEAR,
+// and a valid non-NULL nameAlg.
 //  Return Type: BOOL
 //      TRUE(1)         object is a storage key
 //      FALSE(0)        object is not a storage key
@@ -825,11 +1008,14 @@ BOOL ObjectIsStorage(TPMI_DH_OBJECT handle  // IN: object handle
     OBJECT*      object     = HandleToObject(handle);
     TPMT_PUBLIC* publicArea = ((object != NULL) ? &object->publicArea : NULL);
     //
-    return (publicArea != NULL
+    return (publicArea != NULL && CryptoHash_IsValidAlg(publicArea->nameAlg, FALSE)
             && IS_ATTRIBUTE(publicArea->objectAttributes, TPMA_OBJECT, restricted)
             && IS_ATTRIBUTE(publicArea->objectAttributes, TPMA_OBJECT, decrypt)
             && !IS_ATTRIBUTE(publicArea->objectAttributes, TPMA_OBJECT, sign)
             && (object->publicArea.type == TPM_ALG_RSA
+#if ALG_MLKEM
+                || object->publicArea.type == TPM_ALG_MLKEM
+#endif  // ALG_MLKEM
                 || object->publicArea.type == TPM_ALG_ECC));
 }
 

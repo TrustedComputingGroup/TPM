@@ -14,16 +14,20 @@
 //      TPM_RC_PCR_CHANGED    a previous TPM2_PolicyPCR() set
 //                            pcrCounter and it has changed
 TPM_RC
-TPM2_PolicyPCR(PolicyPCR_In* in  // IN: input parameter list
-)
+TPM2_PolicyPCR(PolicyPCR_In* in,    // IN: input parameter list
+               PolicyPCR_Out* out)  // OUT: Empty
 {
     SESSION*     session;
     TPM2B_DIGEST pcrDigest;
     BYTE         pcrs[sizeof(TPML_PCR_SELECTION)];
     UINT32       pcrSize;
     BYTE*        buffer;
+    INT32        bufferSize;
     TPM_CC       commandCode = TPM_CC_PolicyPCR;
     HASH_STATE   hashState;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -65,24 +69,26 @@ TPM2_PolicyPCR(PolicyPCR_In* in  // IN: input parameter list
     // policyDigestnew = hash(   policyDigestold || TPM_CC_PolicyPCR
     //                      || PCRS || pcrDigest)
     //  Start hash
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     //  add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     //  add PCRS
-    buffer  = pcrs;
-    pcrSize = TPML_PCR_SELECTION_Marshal(&in->pcrs, &buffer, NULL);
-    CryptDigestUpdate(&hashState, pcrSize, pcrs);
+    buffer     = pcrs;
+    bufferSize = sizeof(pcrs);
+    TPML_PCR_SELECTION_Marshal(&in->pcrs, &buffer, &bufferSize);
+    pcrSize = sizeof(pcrs) - bufferSize;
+    CryptoHash_DigestUpdate(&hashState, pcrSize, pcrs);
 
     //  add PCR digest
-    CryptDigestUpdate2B(&hashState, &pcrDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &pcrDigest.b);
 
     //  complete the hash and get the results
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     //  update pcrCounter in session context for non trial session
     if(session->attributes.isTrialPolicy == CLEAR)

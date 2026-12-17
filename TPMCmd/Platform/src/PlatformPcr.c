@@ -4,13 +4,14 @@
 #include <tpm_public/TpmAlgorithmDefines.h>
 
 // use this as a convenient lookup for hash size for PCRs.
-UINT16 CryptHashGetDigestSize(TPM_ALG_ID hashAlg  // IN: hash algorithm to look up
+UINT16 CryptoCommon_HashGetDigestSize(
+    TPM_ALG_ID hashAlg  // IN: hash algorithm to look up
 );
-void   MemorySet(void* dest, int value, size_t size);
+void MemorySet(void* dest, int value, size_t size);
 
 // The initial value of PCR attributes.  The value of these fields should be
-// consistent with PC Client specification.  The bitfield meanings are defined by
-// the TPM Reference code.
+// consistent with the PC Client PTP specification (v1.07, Table 14).  The
+// bitfield meanings are defined by the TPM Reference code.
 // In this implementation, we assume the total number of implemented PCR is 24.
 static const PCR_Attributes s_initAttributes[] = {
     //
@@ -40,23 +41,18 @@ static const PCR_Attributes s_initAttributes[] = {
     {1, 0, 0, 0, 0, 0x1F},
     {1, 0, 0, 0, 0, 0x1F},
 
-    // these PCRs are never saved
-    {0, 0, 0, 0, 0x0F, 0x1F},  // PCR 16, Debug, reset allowed, extend all
+    // These PCRs are never saved. Bit 4 (0x10) of resetLocality encodes
+    // TPM_PT_PCR_RESET_L4 (D-RTM reset / 0xFF initial value), not
+    // TPM2_PCR_Reset from locality 4.
+    {0, 1, 0, 0, 0x0F, 0x1F},  // PCR 16, Debug, reset loc 0-3, extend all
     {0, 0, 0, 0, 0x10, 0x1C},  // PCR 17, Locality 4, extend loc 2+
     {0, 0, 0, 0, 0x10, 0x1C},  // PCR 18, Locality 3, extend loc 2+
     {0, 0, 0, 0, 0x10, 0x0C},  // PCR 19, Locality 2, extend loc 2, 3
-    // these three support doNotIncrement, PolicyAuth, and AuthValue.
-    // this is consistent with the existing behavior of the TPM Reference code
-    // but differs from the behavior of the PC client spec.
-    {0, 1, 1, 1, 0x14, 0x0E},  // PCR 20, Locality 1, extend loc 1, 2, 3
-    {0, 1, 1, 1, 0x14, 0x04},  // PCR 21, Dynamic OS, extend loc 2
-    {0, 1, 1, 1, 0x14, 0x04},  // PCR 22, Dynamic OS, extend loc 2
-    {0, 0, 0, 0, 0x0F, 0x1F},  // PCR 23, reset allowed, App specific, extend all
+    {0, 0, 0, 0, 0x1C, 0x0E},  // PCR 20, Locality 1, reset loc 2-3, extend 1-3
+    {0, 1, 0, 0, 0x1C, 0x04},  // PCR 21, Dynamic OS, reset loc 2-3, extend 2
+    {0, 1, 0, 0, 0x1C, 0x04},  // PCR 22, Dynamic OS, reset loc 2-3, extend 2
+    {0, 1, 0, 0, 0x0F, 0x1F},  // PCR 23, App specific, reset loc 0-3, extend all
 };
-
-#ifndef ARRAYSIZE
-#  define ARRAYSIZE(a) (sizeof(a) / sizeof(a[0]))
-#endif
 
 MUST_BE(ARRAYSIZE(s_initAttributes) == IMPLEMENTATION_PCR);
 
@@ -76,7 +72,7 @@ static const TPM_ALG_ID DefaultActivePcrBanks[] = {
 #endif
 };
 
-UINT32 _platPcr__NumberOfPcrs()
+UINT32 _platPcr__NumberOfPcrs(void)
 {
     return ARRAYSIZE(s_initAttributes);
 }
@@ -128,9 +124,10 @@ TPM_RC _platPcr__GetInitialValueForPcr(
     // otherwise it is all zero.  Don't check with equal because
     // resetLocality is a bitfield of multiple values and does
     // not support extended localities.
-    uint16_t pcrSize = CryptHashGetDigestSize(pcrAlg);
+    uint16_t pcrSize = CryptoCommon_HashGetDigestSize(pcrAlg);
     pAssert_RC(pcrNumber < _platPcr__NumberOfPcrs());
     pAssert_RC(bufferSize >= pcrSize) pAssert_RC(pcrLength != NULL);
+    UNUSED_PARAMETER(bufferSize);
 
     PCR_Attributes pcrAttributes =
         _platPcr__GetPcrInitializationAttributes(pcrNumber);

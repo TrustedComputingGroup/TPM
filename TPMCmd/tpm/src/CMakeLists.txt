@@ -18,12 +18,18 @@ target_link_libraries(Tpm_CoreLib PRIVATE
     TpmConfiguration
     Tpm_Public_Headers
     Tpm_Platform_Interface
-    Tpm_CryptoLib_TpmBigNum
+    Tpm_CryptoLib_Common
 )
+
 target_link_libraries(Tpm_CoreLib PRIVATE
     Tpm_CryptoLib_Hash_${cryptoLib_Hash}
     Tpm_CryptoLib_Symmetric_${cryptoLib_Symmetric}
-    Tpm_CryptoLib_Math_${cryptoLib_BnMath}
+    Tpm_CryptoLib_Random_${cryptoLib_Random}
+    Tpm_CryptoLib_Kdf_${cryptoLib_Kdf}
+    Tpm_CryptoLib_RSA_${cryptoLib_RSA}
+    Tpm_CryptoLib_ECC_${cryptoLib_ECC}
+    Tpm_CryptoLib_MLKEM_${cryptoLib_MLKEM}
+    Tpm_CryptoLib_MLDSA_${cryptoLib_MLDSA}
 )
 
 # allow lazy references into header folders for TpmCoreLib to
@@ -35,6 +41,7 @@ target_include_directories(Tpm_CoreLib PRIVATE
     ../include/platform_interface/Tpm_Platform_Interface
     ../include/platform_interface/Tpm_Platform_Interface/prototypes
 )
+
 ####################################################
 # Library
 ####################################################
@@ -51,24 +58,21 @@ target_include_directories(Tpm_CoreLib PRIVATE
 # endfunction()
 
 function(full_generate_tpm_sources)
-    target_sources(Tpm_CoreLib PRIVATE
+target_sources(Tpm_CoreLib PRIVATE
+        "command/Asymmetric/Decapsulate.c"
         "command/Asymmetric/EC_Ephemeral.c"
         "command/Asymmetric/ECC_Decrypt.c"
         "command/Asymmetric/ECC_Encrypt.c"
         "command/Asymmetric/ECC_Parameters.c"
         "command/Asymmetric/ECDH_KeyGen.c"
         "command/Asymmetric/ECDH_ZGen.c"
+        "command/Asymmetric/Encapsulate.c"
         "command/Asymmetric/RSA_Decrypt.c"
         "command/Asymmetric/RSA_Encrypt.c"
         "command/Asymmetric/ZGen_2Phase.c"
-        "command/AttachedComponent/AC_GetCapability.c"
-        "command/AttachedComponent/AC_Send.c"
-        "command/AttachedComponent/AC_spt.c"
-        "command/AttachedComponent/Policy_AC_SendSelect.c"
         "command/Attestation/Attest_spt.c"
         "command/Attestation/Certify.c"
         "command/Attestation/CertifyCreation.c"
-        "command/Attestation/CertifyX509.c"
         "command/Attestation/GetCommandAuditDigest.c"
         "command/Attestation/GetSessionAuditDigest.c"
         "command/Attestation/GetTime.c"
@@ -176,6 +180,12 @@ function(full_generate_tpm_sources)
         "command/Session/PolicyRestart.c"
         "command/Session/StartAuthSession.c"
         "command/Signature/Sign.c"
+        "command/Signature/SignDigest.c"
+        "command/Signature/SignSequenceComplete.c"
+        "command/Signature/SignSequenceStart.c"
+        "command/Signature/VerifyDigestSignature.c"
+        "command/Signature/VerifySequenceComplete.c"
+        "command/Signature/VerifySequenceStart.c"
         "command/Signature/VerifySignature.c"
         "command/Startup/Shutdown.c"
         "command/Startup/Startup.c"
@@ -188,36 +198,6 @@ function(full_generate_tpm_sources)
         "command/Testing/GetTestResult.c"
         "command/Testing/IncrementalSelfTest.c"
         "command/Testing/SelfTest.c"
-
-        "crypt/AlgorithmTests.c"
-        "crypt/CryptCmac.c"
-        "crypt/CryptEccCrypt.c"
-        "crypt/CryptEccData.c"
-        "crypt/CryptEccKeyExchange.c"
-        "crypt/CryptEccMain.c"
-        "crypt/CryptEccSignature.c"
-        "crypt/CryptHash.c"
-        "crypt/CryptPrime.c"
-        "crypt/CryptPrimeSieve.c"
-        "crypt/CryptRand.c"
-        "crypt/CryptRsa.c"
-        "crypt/CryptSelfTest.c"
-        "crypt/CryptSmac.c"
-        "crypt/CryptSym.c"
-        "crypt/CryptUtil.c"
-        "crypt/PrimeData.c"
-        "crypt/RsaKeyCache.c"
-        "crypt/Ticket.c"
-
-        "crypt/ecc/TpmEcc_Signature_ECDAA.c"
-        "crypt/ecc/TpmEcc_Signature_ECDSA.c"
-        "crypt/ecc/TpmEcc_Signature_Schnorr.c"
-        "crypt/ecc/TpmEcc_Signature_SM2.c"
-        "crypt/ecc/TpmEcc_Signature_Util.c"
-        "crypt/ecc/TpmEcc_Util.c"
-
-        "crypt/math/TpmMath_Debug.c"
-        "crypt/math/TpmMath_Util.c"
 
         "events/_TPM_Hash_Data.c"
         "events/_TPM_Hash_End.c"
@@ -239,6 +219,8 @@ function(full_generate_tpm_sources)
         "support/AlgorithmCap.c"
         "support/Bits.c"
         "support/CommandCodeAttributes.c"
+        "support/DispatchID.c"
+        "support/Endian.c"
         "support/Entity.c"
         "support/Global.c"
         "support/Handle.c"
@@ -246,6 +228,7 @@ function(full_generate_tpm_sources)
         "support/Locality.c"
         "support/Manufacture.c"
         "support/Marshal.c"
+        "support/MarshalID.c"
         "support/MathOnByteBuffers.c"
         "support/Memory.c"
         "support/Power.c"
@@ -253,14 +236,8 @@ function(full_generate_tpm_sources)
         "support/Response.c"
         "support/ResponseCodeProcessing.c"
         "support/SecChannel.c"
-        "support/TableDrivenMarshal.c"
-        "support/TableMarshalData.c"
         "support/TpmFail.c"
         "support/TpmSizeChecks.c"
-        "X509/TpmASN1.c"
-        "X509/X509_ECC.c"
-        "X509/X509_RSA.c"
-        "X509/X509_spt.c"
     )
 endfunction()
 
@@ -268,7 +245,21 @@ endfunction()
 full_generate_tpm_sources()
 
 # create install and export information for downstream projects to use
-install_and_export_config_targets(${PROJECT_NAME})
+install_and_export_config_targets(${PROJECT_NAME}
+    DEPENDS
+        TpmConfiguration
+        Tpm_Public_Headers
+        Tpm_Platform_Interface
+        Tpm_CryptoLib_Common
+        Tpm_CryptoLib_Hash_${cryptoLib_Hash}
+        Tpm_CryptoLib_Symmetric_${cryptoLib_Symmetric}
+        Tpm_CryptoLib_Random_${cryptoLib_Random}
+        Tpm_CryptoLib_Kdf_${cryptoLib_Kdf}
+        Tpm_CryptoLib_RSA_${cryptoLib_RSA}
+        Tpm_CryptoLib_ECC_${cryptoLib_ECC}
+        Tpm_CryptoLib_MLKEM_${cryptoLib_MLKEM}
+        Tpm_CryptoLib_MLDSA_${cryptoLib_MLDSA}
+)
 
 ##############################################################
 # BEGIN --- install the header files provided by this project.

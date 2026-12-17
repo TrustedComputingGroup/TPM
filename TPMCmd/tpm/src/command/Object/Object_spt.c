@@ -11,8 +11,9 @@
 static UINT16 GetIV2BSize(OBJECT* protector  // IN: the protector handle
 )
 {
-    TPM_ALG_ID symAlg;
-    UINT16     keyBits;
+    TPMT_SYM_DEF_OBJECT symParms;
+    TPM_ALG_ID          symAlg;
+    UINT16              keyBits;
 
     // Determine the symmetric algorithm and size of key
     if(protector == NULL)
@@ -23,13 +24,14 @@ static UINT16 GetIV2BSize(OBJECT* protector  // IN: the protector handle
     }
     else
     {
-        symAlg  = protector->publicArea.parameters.asymDetail.symmetric.algorithm;
-        keyBits = protector->publicArea.parameters.asymDetail.symmetric.keyBits.sym;
+        CryptoCommon_SelectSymDefObject(protector, &symParms);
+        symAlg  = symParms.algorithm;
+        keyBits = symParms.keyBits.sym;
     }
 
     // The IV size is a UINT16 size field plus the block size of the symmetric
     // algorithm
-    return sizeof(UINT16) + CryptGetSymmetricBlockSize(symAlg, keyBits);
+    return sizeof(UINT16) + CryptoSym_GetBlockSize(symAlg, keyBits);
 }
 
 //*** ComputeProtectionKeyParms()
@@ -57,8 +59,10 @@ where
     Name        the Name of the object being encrypted
     bits        the number of bits required for a  symmetric key and IV
 */
-//  Return Type: void
-static void ComputeProtectionKeyParms(
+//  Return Type: BOOL
+//      TRUE(1)         success
+//      FALSE(0)        KDF failure (TPM enters failure mode)
+static BOOL ComputeProtectionKeyParms(
     OBJECT*    protector,    // IN: the protector object
     TPM_ALG_ID hashAlg,      // IN: hash algorithm for KDFa
     TPM2B*     name,         // IN: name of the object
@@ -83,26 +87,33 @@ static void ComputeProtectionKeyParms(
     }
     else
     {
-        TPMT_SYM_DEF_OBJECT* symDef;
-        symDef         = &protector->publicArea.parameters.asymDetail.symmetric;
-        *symAlg        = symDef->algorithm;
-        *keyBits       = symDef->keyBits.sym;
+        TPMT_SYM_DEF_OBJECT symDef;
+        if(!CryptoCommon_SelectSymDefObject(protector, &symDef))
+            FAIL_BOOL(FATAL_ERROR_INTERNAL);
+        *symAlg        = symDef.algorithm;
+        *keyBits       = symDef.keyBits.sym;
         symKey->t.size = (*keyBits + 7) / 8;
     }
     // Get seed for KDF
     if(seed == NULL)
         seed = GetSeedForKDF(protector);
     // KDFa to generate symmetric key and IV value
-    CryptKDFa(hashAlg,
-              seed,
-              STORAGE_KEY,
-              name,
-              NULL,
-              symKey->t.size * 8,
-              symKey->t.buffer,
-              NULL,
-              FALSE);
-    return;
+    if(symKey->t.size == 0
+       || CryptoKdf_KDFa(hashAlg,
+                         seed,
+                         STORAGE_KEY,
+                         name,
+                         NULL,
+                         symKey->t.size * 8,
+                         symKey->t.buffer,
+                         NULL,
+                         FALSE)
+              != symKey->t.size)
+    {
+        MemorySet(symKey->t.buffer, 0, sizeof(symKey->t.buffer));
+        FAIL_BOOL(FATAL_ERROR_INTERNAL);
+    }
+    return TRUE;
 }
 
 //*** ComputeOuterIntegrity()
@@ -132,8 +143,10 @@ where
     encSensitive    symmetrically encrypted sensitive area
     Name            the Name of the object being protected
 */
-//  Return Type: void
-static void ComputeOuterIntegrity(
+//  Return Type: BOOL
+//      TRUE(1)         success
+//      FALSE(0)        invalid hash algorithm or KDF failure (TPM enters failure mode)
+static BOOL ComputeOuterIntegrity(
     TPM2B*  name,                 // IN: the name of the object
     OBJECT* protector,            // IN: the object that
                                   //     provides protection. For an object,
@@ -150,38 +163,51 @@ static void ComputeOuterIntegrity(
 )
 {
     HMAC_STATE   hmacState;
-    TPM2B_DIGEST hmacKey;
-    const TPM2B* seed = seedIn;
+    TPM2B_DIGEST hmacKey = {0};
+    const TPM2B* seed    = seedIn;
     //
     // Get seed for KDF
     if(seed == NULL)
         seed = GetSeedForKDF(protector);
     // Determine the HMAC key bits
-    hmacKey.t.size = CryptHashGetDigestSize(hashAlg);
+    hmacKey.t.size = CryptoCommon_HashGetDigestSize(hashAlg);
+    if(hmacKey.t.size == 0)
+    {
+        FAIL_BOOL(FATAL_ERROR_INTERNAL);
+    }
 
     // KDFa to generate HMAC key
-    CryptKDFa(hashAlg,
-              seed,
-              INTEGRITY_KEY,
-              NULL,
-              NULL,
-              hmacKey.t.size * 8,
-              hmacKey.t.buffer,
-              NULL,
-              FALSE);
+    if(CryptoKdf_KDFa(hashAlg,
+                      seed,
+                      INTEGRITY_KEY,
+                      NULL,
+                      NULL,
+                      hmacKey.t.size * 8,
+                      hmacKey.t.buffer,
+                      NULL,
+                      FALSE)
+       != hmacKey.t.size)
+    {
+        MemorySet(hmacKey.t.buffer, 0, sizeof(hmacKey.t.buffer));
+        FAIL_BOOL(FATAL_ERROR_INTERNAL);
+    }
     // Start HMAC and get the size of the digest which will become the integrity
-    integrity->t.size = CryptHmacStart2B(&hmacState, hashAlg, &hmacKey.b);
+    integrity->t.size = CryptoCommon_HmacStart2B(&hmacState, hashAlg, &hmacKey.b);
+    if(integrity->t.size == 0)
+    {
+        FAIL_BOOL(FATAL_ERROR_INTERNAL);
+    }
 
     // Adding the marshaled sensitive area to the integrity value
-    CryptDigestUpdate(&hmacState.hashState, sensitiveSize, sensitiveData);
+    CryptoHash_DigestUpdate(&hmacState.hashState, sensitiveSize, sensitiveData);
 
     // Adding name
-    CryptDigestUpdate2B(&hmacState.hashState, name);
+    CryptoCommon_DigestUpdate2B(&hmacState.hashState, name);
 
     // Compute HMAC
-    CryptHmacEnd2B(&hmacState, &integrity->b);
+    CryptoCommon_HmacEnd2B(&hmacState, &integrity->b);
 
-    return;
+    return TRUE;
 }
 
 //*** ComputeInnerIntegrity()
@@ -197,16 +223,16 @@ static void ComputeInnerIntegrity(
     HASH_STATE hashState;
     //
     // Start hash and get the size of the digest which will become the integrity
-    integrity->t.size = CryptHashStart(&hashState, hashAlg);
+    integrity->t.size = CryptoHash_HashStart(&hashState, hashAlg);
 
     // Adding the marshaled sensitive area to the integrity value
-    CryptDigestUpdate(&hashState, dataSize, sensitiveData);
+    CryptoHash_DigestUpdate(&hashState, dataSize, sensitiveData);
 
     // Adding name
-    CryptDigestUpdate2B(&hashState, name);
+    CryptoCommon_DigestUpdate2B(&hashState, name);
 
     // Compute hash
-    CryptHashEnd2B(&hashState, &integrity->b);
+    CryptoCommon_HashEnd2B(&hashState, &integrity->b);
 
     return;
 }
@@ -233,16 +259,17 @@ static UINT16 ProduceInnerIntegrity(
     TPM2B_DIGEST integrity;
     UINT16       integritySize;
     BYTE*        buffer;  // Auxiliary buffer pointer
-                          //
+    INT32        bufferSize;
     // sensitiveData points to the beginning of sensitive data in innerBuffer
-    integritySize = sizeof(UINT16) + CryptHashGetDigestSize(hashAlg);
+    integritySize = sizeof(UINT16) + CryptoCommon_HashGetDigestSize(hashAlg);
     sensitiveData = innerBuffer + integritySize;
 
     ComputeInnerIntegrity(hashAlg, name, dataSize, sensitiveData, &integrity);
 
     // Add integrity at the beginning of inner buffer
-    buffer = innerBuffer;
-    TPM2B_DIGEST_Marshal(&integrity, &buffer, NULL);
+    buffer     = innerBuffer;
+    bufferSize = integritySize;
+    TPM2B_DIGEST_Marshal(&integrity, &buffer, &bufferSize);
 
     return dataSize + integritySize;
 }
@@ -298,7 +325,7 @@ BOOL AdjustAuthSize(TPM2B_AUTH*   auth,    // IN/OUT: value to adjust
     // If there is no nameAlg, then this is a LoadExternal and the authVale can
     // be any size up to the maximum allowed by the implementation
     digestSize = (nameAlg == TPM_ALG_NULL) ? sizeof(TPMU_HA)
-                                           : CryptHashGetDigestSize(nameAlg);
+                                           : CryptoCommon_HashGetDigestSize(nameAlg);
     if(digestSize < MemoryRemoveTrailingZeros(auth))
         return FALSE;
     else if(digestSize > auth->t.size)
@@ -387,6 +414,82 @@ CreateChecks(OBJECT*           parentObject,
     return result;
 }
 
+#if ALG_MLDSA
+// Perform ML-DSA specific scheme checks.
+TPM_RC
+SchemeChecksMLDSA(TPMT_PUBLIC* publicArea)
+{
+    TPMA_OBJECT attributes      = publicArea->objectAttributes;
+    TPMI_YES_NO allowExternalMu = publicArea->parameters.mldsaDetail.allowExternalMu;
+
+    // ML-DSA keys can only be used for signing.
+    if(!IS_ATTRIBUTE(attributes, TPMA_OBJECT, sign)
+       || IS_ATTRIBUTE(attributes, TPMA_OBJECT, decrypt))
+    {
+        return TPM_RCS_ATTRIBUTES;
+    }
+
+    // Restricted keys cannot have allowExternalMu set.
+    if(IS_ATTRIBUTE(attributes, TPMA_OBJECT, restricted) && allowExternalMu == YES)
+    {
+        return TPM_RCS_ATTRIBUTES;
+    }
+
+    // x509Sign keys cannot have allowExternalMu set.
+    if(IS_ATTRIBUTE(attributes, TPMA_OBJECT, x509sign) && allowExternalMu == YES)
+    {
+        return TPM_RCS_ATTRIBUTES;
+    }
+
+    return TPM_RC_SUCCESS;
+}
+#endif  // ALG_MLDSA
+
+#if ALG_HASH_MLDSA
+// Perform HashML-DSA specific scheme checks.
+TPM_RC
+SchemeChecksHashMLDSA(TPMT_PUBLIC* publicArea)
+{
+    TPMA_OBJECT attributes = publicArea->objectAttributes;
+
+    // ML-DSA keys can only be used for signing.
+    if(!IS_ATTRIBUTE(attributes, TPMA_OBJECT, sign)
+       || IS_ATTRIBUTE(attributes, TPMA_OBJECT, decrypt))
+    {
+        return TPM_RCS_ATTRIBUTES;
+    }
+
+    return TPM_RC_SUCCESS;
+}
+#endif  // ALG_HASH_MLDSA
+
+#if ALG_MLKEM
+// Perform ML-KEM specific scheme checks.
+TPM_RC
+SchemeChecksMLKEM(TPMT_PUBLIC* publicArea)
+{
+    TPMA_OBJECT          attributes = publicArea->objectAttributes;
+    TPMT_SYM_DEF_OBJECT* symAlgs    = &publicArea->parameters.mlkemDetail.symmetric;
+
+    // ML-KEM keys can only be used for key encapsulation.
+    if(!IS_ATTRIBUTE(attributes, TPMA_OBJECT, decrypt)
+       || IS_ATTRIBUTE(attributes, TPMA_OBJECT, sign))
+    {
+        return TPM_RCS_ATTRIBUTES;
+    }
+
+    // TODO: Move this out to the common SchemeChecks code (near where we check the inverse)
+    // If this key is not a parent, the symmetric algorithms must be TPM_ALG_NULL.
+    if(!IS_ATTRIBUTE(attributes, TPMA_OBJECT, restricted)
+       && symAlgs->algorithm != TPM_ALG_NULL)
+    {
+        return TPM_RCS_SYMMETRIC;
+    }
+
+    return TPM_RC_SUCCESS;
+}
+#endif  // ALG_MLKEM
+
 //*** SchemeChecks
 // This function is called by TPM2_LoadExternal() and PublicAttributesValidation().
 // This function validates the schemes in the public area of an object.
@@ -411,6 +514,8 @@ SchemeChecks(OBJECT*      parentObject,  // IN: parent (null if primary seed)
     TPMA_OBJECT          attributes = publicArea->objectAttributes;
     TPMU_PUBLIC_PARMS*   parms      = &publicArea->parameters;
     //
+    // TODO: This switch statement is hard to read.
+    // Extract "SchemeChecksXxx" helpers for each case statement here.
     switch(publicArea->type)
     {
         case TPM_ALG_SYMCIPHER:
@@ -419,7 +524,7 @@ SchemeChecks(OBJECT*      parentObject,  // IN: parent (null if primary seed)
             // SMAC) are valid. TPM_ALG_NULL is OK too. If this is a 'sign' key,
             // then any mode that got through the unmarshaling is OK.
             if(IS_ATTRIBUTE(attributes, TPMA_OBJECT, decrypt)
-               && !CryptSymModeIsValid(symAlgs->mode.sym, TRUE))
+               && !CryptoCommon_SymModeIsValid(symAlgs->mode.sym, TRUE))
                 return TPM_RCS_SCHEME;
             break;
         case TPM_ALG_KEYEDHASH:
@@ -446,20 +551,21 @@ SchemeChecks(OBJECT*      parentObject,  // IN: parent (null if primary seed)
                 // support additional schemes. There is no default.
                 if(IS_ATTRIBUTE(attributes, TPMA_OBJECT, restricted))
                 {
-                    if(parms->keyedHashDetail.scheme.details.
-                       xor.kdf != TPM_ALG_KDF1_SP800_108)
+                    if(parms->keyedHashDetail.scheme.details.xor_.kdf
+                       != TPM_ALG_KDF1_SP800_108)
                         return TPM_RCS_SCHEME;
                     // Must select a digest.
-                    if(CryptHashGetDigestSize(
-                           parms->keyedHashDetail.scheme.details.xor.hashAlg)
+                    if(CryptoCommon_HashGetDigestSize(
+                           parms->keyedHashDetail.scheme.details.xor_.hashAlg)
                        == 0)
                         return TPM_RCS_HASH;
                 }
             }
             break;
-        default:  // handling for asymmetric
-            scheme  = parms->asymDetail.scheme.scheme;
-            symAlgs = &parms->asymDetail.symmetric;
+#if ALG_RSA
+        case TPM_ALG_RSA:
+            scheme  = parms->rsaDetail.scheme.scheme;
+            symAlgs = &parms->rsaDetail.symmetric;
             // if the key is both sign and decrypt, then the scheme must be
             // TPM_ALG_NULL because there is no way to specify both a sign and a
             // decrypt scheme in the key.
@@ -473,12 +579,33 @@ SchemeChecks(OBJECT*      parentObject,  // IN: parent (null if primary seed)
             else if(IS_ATTRIBUTE(attributes, TPMA_OBJECT, sign))
             {
                 // If this is a signing key, see if it has a signing scheme
-                if(CryptIsAsymSignScheme(publicArea->type, scheme))
+                if(CryptoCommon_IsAsymSignScheme(publicArea->type, scheme))
                 {
                     // if proper signing scheme then it needs a proper hash
-                    if(parms->asymDetail.scheme.details.anySig.hashAlg
-                       == TPM_ALG_NULL)
-                        return TPM_RCS_SCHEME;
+                    switch(scheme)
+                    {
+#  if ALG_RSASSA
+                        case TPM_ALG_RSASSA:
+                            if(parms->rsaDetail.scheme.details.rsassa.hashAlg
+                               == TPM_ALG_NULL)
+                            {
+                                return TPM_RCS_SCHEME;
+                            }
+                            break;
+#  endif  // ALG_RSASSA
+#  if ALG_RSAPSS
+                        case TPM_ALG_RSAPSS:
+                            if(parms->rsaDetail.scheme.details.rsapss.hashAlg
+                               == TPM_ALG_NULL)
+                            {
+                                return TPM_RCS_SCHEME;
+                            }
+                            break;
+#  endif  // ALG_RSAPSS
+                        default:
+                            // Unrecognized RSA scheme
+                            return TPM_RCS_SCHEME;
+                    }
                 }
                 else
                 {
@@ -504,7 +631,108 @@ SchemeChecks(OBJECT*      parentObject,  // IN: parent (null if primary seed)
                     // For an unrestricted decryption key, the scheme has to
                     // be a valid scheme or TPM_ALG_NULL
                     if(scheme != TPM_ALG_NULL
-                       && !CryptIsAsymDecryptScheme(publicArea->type, scheme))
+                       && !CryptoCommon_IsAsymDecryptScheme(publicArea->type, scheme))
+                        return TPM_RCS_SCHEME;
+                }
+            }
+            if(!IS_ATTRIBUTE(attributes, TPMA_OBJECT, restricted)
+               || !IS_ATTRIBUTE(attributes, TPMA_OBJECT, decrypt))
+            {
+                // For an asymmetric key that is not a parent, the symmetric
+                // algorithms must be TPM_ALG_NULL
+                if(symAlgs->algorithm != TPM_ALG_NULL)
+                    return TPM_RCS_SYMMETRIC;
+            }
+            break;
+#endif  // ALG_RSA
+#if ALG_ECC
+        case TPM_ALG_ECC:
+            scheme  = parms->eccDetail.scheme.scheme;
+            symAlgs = &parms->eccDetail.symmetric;
+            // if the key is both sign and decrypt, then the scheme must be
+            // TPM_ALG_NULL because there is no way to specify both a sign and a
+            // decrypt scheme in the key.
+            if(IS_ATTRIBUTE(attributes, TPMA_OBJECT, sign)
+               == IS_ATTRIBUTE(attributes, TPMA_OBJECT, decrypt))
+            {
+                // scheme must be TPM_ALG_NULL
+                if(scheme != TPM_ALG_NULL)
+                    return TPM_RCS_SCHEME;
+            }
+            else if(IS_ATTRIBUTE(attributes, TPMA_OBJECT, sign))
+            {
+                // If this is a signing key, see if it has a signing scheme
+                if(CryptoCommon_IsAsymSignScheme(publicArea->type, scheme))
+                {
+                    // if proper signing scheme then it needs a proper hash
+                    switch(scheme)
+                    {
+#  if ALG_ECDSA
+                        case TPM_ALG_ECDSA:
+                            if(parms->eccDetail.scheme.details.ecdsa.hashAlg
+                               == TPM_ALG_NULL)
+                            {
+                                return TPM_RCS_SCHEME;
+                            }
+                            break;
+#  endif  // ALG_ECDSA
+#  if ALG_ECDAA
+                        case TPM_ALG_ECDAA:
+                            if(parms->eccDetail.scheme.details.ecdaa.hashAlg
+                               == TPM_ALG_NULL)
+                            {
+                                return TPM_RCS_SCHEME;
+                            }
+                            break;
+#  endif  // ALG_ECDAA
+#  if ALG_SM2
+                        case TPM_ALG_SM2:
+                            if(parms->eccDetail.scheme.details.sm2.hashAlg
+                               == TPM_ALG_NULL)
+                            {
+                                return TPM_RCS_SCHEME;
+                            }
+                            break;
+#  endif  // ALG_SM2
+#  if ALG_ECSCHNORR
+                        case TPM_ALG_ECSCHNORR:
+                            if(parms->eccDetail.scheme.details.ecschnorr.hashAlg
+                               == TPM_ALG_NULL)
+                            {
+                                return TPM_RCS_SCHEME;
+                            }
+                            break;
+#  endif  // ALG_ECSCHNORR
+                        default:
+                            // Unrecognized ECC scheme
+                            return TPM_RCS_SCHEME;
+                    }
+                }
+                else
+                {
+                    // signing key that does not have a proper signing scheme.
+                    // This is OK if the key is not restricted and its scheme
+                    // is TPM_ALG_NULL
+                    if(IS_ATTRIBUTE(attributes, TPMA_OBJECT, restricted)
+                       || scheme != TPM_ALG_NULL)
+                        return TPM_RCS_SCHEME;
+                }
+            }
+            else if(IS_ATTRIBUTE(attributes, TPMA_OBJECT, decrypt))
+            {
+                if(IS_ATTRIBUTE(attributes, TPMA_OBJECT, restricted))
+                {
+                    // for a restricted decryption key (a parent), scheme
+                    // is required to be TPM_ALG_NULL
+                    if(scheme != TPM_ALG_NULL)
+                        return TPM_RCS_SCHEME;
+                }
+                else
+                {
+                    // For an unrestricted decryption key, the scheme has to
+                    // be a valid scheme or TPM_ALG_NULL
+                    if(scheme != TPM_ALG_NULL
+                       && !CryptoCommon_IsAsymDecryptScheme(publicArea->type, scheme))
                         return TPM_RCS_SCHEME;
                 }
             }
@@ -517,14 +745,13 @@ SchemeChecks(OBJECT*      parentObject,  // IN: parent (null if primary seed)
                     return TPM_RCS_SYMMETRIC;
             }
             // Special checks for an ECC key
-#if ALG_ECC
             if(publicArea->type == TPM_ALG_ECC)
             {
                 TPM_ECC_CURVE          curveID;
                 const TPMT_ECC_SCHEME* curveScheme;
 
                 curveID     = publicArea->parameters.eccDetail.curveID;
-                curveScheme = CryptGetCurveSignScheme(curveID);
+                curveScheme = CryptoCommon_GetCurveSignScheme(curveID);
                 // The curveId must be valid or the unmarshaling is busted.
                 pAssert_RC(curveScheme != NULL);
 
@@ -534,19 +761,90 @@ SchemeChecks(OBJECT*      parentObject,  // IN: parent (null if primary seed)
                 {
                     TPMS_ECC_PARMS* ecc = &publicArea->parameters.eccDetail;
                     if(scheme != curveScheme->scheme)
+                    {
                         return TPM_RCS_SCHEME;
-                    // The scheme can allow any hash, or not...
-                    if(curveScheme->details.anySig.hashAlg != TPM_ALG_NULL
-                       && (ecc->scheme.details.anySig.hashAlg
-                           != curveScheme->details.anySig.hashAlg))
-                        return TPM_RCS_SCHEME;
+                    }
+
+                    // If the curve's scheme takes a hash algorithm, and the
+                    // algorithm is not TPM_ALG_NULL, then key must be the same.
+                    if(curveScheme->scheme != TPM_ALG_NULL)
+                    {
+                        switch(curveScheme->scheme)
+                        {
+#  if ALG_ECDSA
+                            case TPM_ALG_ECDSA:
+                                if(curveScheme->details.ecdsa.hashAlg != TPM_ALG_NULL
+                                   && ecc->scheme.details.ecdsa.hashAlg
+                                          != curveScheme->details.ecdsa.hashAlg)
+                                {
+                                    return TPM_RCS_SCHEME;
+                                }
+                                break;
+#  endif  // ALG_ECDSA
+#  if ALG_ECDAA
+                            case TPM_ALG_ECDAA:
+                                if(curveScheme->details.ecdaa.hashAlg != TPM_ALG_NULL
+                                   && ecc->scheme.details.ecdaa.hashAlg
+                                          != curveScheme->details.ecdaa.hashAlg)
+                                {
+                                    return TPM_RCS_SCHEME;
+                                }
+                                break;
+#  endif
+#  if ALG_ECSCHNORR
+                            case TPM_ALG_ECSCHNORR:
+                                if(curveScheme->details.ecschnorr.hashAlg
+                                       != TPM_ALG_NULL
+                                   && ecc->scheme.details.ecschnorr.hashAlg
+                                          != curveScheme->details.ecschnorr.hashAlg)
+                                {
+                                    return TPM_RCS_SCHEME;
+                                }
+                                break;
+#  endif
+#  if ALG_SM2
+                            case TPM_ALG_SM2:
+                                if(curveScheme->details.sm2.hashAlg != TPM_ALG_NULL
+                                   && ecc->scheme.details.sm2.hashAlg
+                                          != curveScheme->details.sm2.hashAlg)
+                                {
+                                    return TPM_RCS_SCHEME;
+                                }
+                                break;
+#  endif
+                            default:
+                                // Unrecognized ECC scheme
+                                return TPM_RCS_SCHEME;
+                                break;
+                        }
+                    }
                 }
                 // For now, the KDF must be TPM_ALG_NULL
                 if(publicArea->parameters.eccDetail.kdf.scheme != TPM_ALG_NULL)
                     return TPM_RCS_KDF;
             }
-#endif
             break;
+#endif  // ALG_ECC
+#if ALG_MLDSA
+        case TPM_ALG_MLDSA:
+            RETURN_IF_NOT_SUCCESS(SchemeChecksMLDSA(publicArea));
+            break;
+#endif  // ALG_MLDSA
+#if ALG_HASH_MLDSA
+        case TPM_ALG_HASH_MLDSA:
+            RETURN_IF_NOT_SUCCESS(SchemeChecksHashMLDSA(publicArea));
+            break;
+#endif  // ALG_HASH_MLDSA
+#if ALG_MLKEM
+        case TPM_ALG_MLKEM:
+            // Set so the restricted-parent checks after the switch apply to ML-KEM.
+            symAlgs = &parms->mlkemDetail.symmetric;
+            RETURN_IF_NOT_SUCCESS(SchemeChecksMLKEM(publicArea));
+            break;
+#endif  // ALG_MLKEM
+        default:
+            // Object type was somehow not in the above list.
+            return TPM_RCS_TYPE;
     }
     // If this is a restricted decryption key with symmetric algorithms, then it
     // is an ordinary parent (not a derivation parent). It needs to specific
@@ -556,7 +854,7 @@ SchemeChecks(OBJECT*      parentObject,  // IN: parent (null if primary seed)
     {
         if(symAlgs->algorithm == TPM_ALG_NULL)
             return TPM_RCS_SYMMETRIC;
-#if 0  //??
+#if 0  // TODO: Follow Issue #570 
 // This next check is under investigation. Need to see if it will break Windows
 // before it is enabled. If it does not, then it should be default because a
 // the mode used with a parent is always CFB and Part 2 indicates as much.
@@ -618,7 +916,7 @@ PublicAttributesValidation(
     // by the nameAlg of the object
     if((publicArea->authPolicy.t.size != 0
         && (publicArea->authPolicy.t.size
-            != CryptHashGetDigestSize(publicArea->nameAlg))))
+            != CryptoCommon_HashGetDigestSize(publicArea->nameAlg))))
         return TPM_RCS_SIZE;
     // If the parent is fixedTPM (including a Primary Object) the object must have
     // the same value for fixedTPM and fixedParent
@@ -742,6 +1040,7 @@ TPM_RC FillInCreationData(
 {
     BYTE       creationBuffer[sizeof(TPMS_CREATION_DATA)];
     BYTE*      buffer;
+    INT32      bufferSize;
     HASH_STATE hashState;
     //
     // Fill in TPMS_CREATION_DATA in outCreation
@@ -763,9 +1062,12 @@ TPM_RC FillInCreationData(
     // and QN of the parent are the parent's handle.
     if(HandleGetType(parentHandle) == TPM_HT_PERMANENT)
     {
-        buffer = &outCreation->creationData.parentName.t.name[0];
+        buffer     = &outCreation->creationData.parentName.t.name[0];
+        bufferSize = sizeof(outCreation->creationData.parentName.t.name);
+        TPM_HANDLE_Marshal(&parentHandle, &buffer, &bufferSize);
         outCreation->creationData.parentName.t.size =
-            TPM_HANDLE_Marshal(&parentHandle, &buffer, NULL);
+            (UINT16)(sizeof(outCreation->creationData.parentName.t.name)
+                     - bufferSize);
         // For a primary or temporary object, the parent name (a handle) and the
         // parent's QN are the same
         outCreation->creationData.parentQualifiedName =
@@ -788,13 +1090,16 @@ TPM_RC FillInCreationData(
     outCreation->creationData.outsideInfo = *outsideData;
 
     // Marshal creation data to canonical form
-    buffer = creationBuffer;
-    outCreation->size =
-        TPMS_CREATION_DATA_Marshal(&outCreation->creationData, &buffer, NULL);
+    buffer     = creationBuffer;
+    bufferSize = sizeof(creationBuffer);
+
+    TPMS_CREATION_DATA_Marshal(&outCreation->creationData, &buffer, &bufferSize);
+    outCreation->size = (UINT16)(sizeof(creationBuffer) - bufferSize);
+
     // Compute hash for creation field in public template
-    creationDigest->t.size = CryptHashStart(&hashState, nameHashAlg);
-    CryptDigestUpdate(&hashState, outCreation->size, creationBuffer);
-    CryptHashEnd2B(&hashState, &creationDigest->b);
+    creationDigest->t.size = CryptoHash_HashStart(&hashState, nameHashAlg);
+    CryptoHash_DigestUpdate(&hashState, outCreation->size, creationBuffer);
+    CryptoCommon_HashEnd2B(&hashState, &creationDigest->b);
 
     return TPM_RC_SUCCESS;
 }
@@ -846,7 +1151,7 @@ ProduceOuterWrap(OBJECT* protector,   // IN: The handle of the object that provi
 {
     TPM_ALG_ID    symAlg;
     UINT16        keyBits;
-    TPM2B_SYM_KEY symKey;
+    TPM2B_SYM_KEY symKey = {0};
     TPM2B_IV      ivRNG;  // IV from RNG
     TPM2B_IV*     iv     = NULL;
     UINT16        ivSize = 0;     // size of iv area, including the size field
@@ -854,10 +1159,13 @@ ProduceOuterWrap(OBJECT* protector,   // IN: The handle of the object that provi
     TPM2B_DIGEST  integrity;
     UINT16        integritySize;
     BYTE*         buffer;  // Auxiliary buffer pointer
-                           //
+    INT32         bufferSize;
+
+    VERIFY(CryptoHash_IsValidAlg(hashAlg, FALSE), FATAL_ERROR_INTERNAL, 0);
+
     // Compute the beginning of sensitive data.  The outer integrity should
     // always exist if this function is called to make an outer wrap
-    integritySize = sizeof(UINT16) + CryptHashGetDigestSize(hashAlg);
+    integritySize = sizeof(UINT16) + CryptoCommon_HashGetDigestSize(hashAlg);
     sensitiveData = outerBuffer + integritySize;
 
     // If iv is used, adjust the pointer of sensitive data and add iv before it
@@ -868,11 +1176,12 @@ ProduceOuterWrap(OBJECT* protector,   // IN: The handle of the object that provi
         // Generate IV from RNG.  The iv data size should be the total IV area
         // size minus the size of size field
         ivRNG.t.size = ivSize - sizeof(UINT16);
-        CryptRandomGenerate(ivRNG.t.size, ivRNG.t.buffer);
+        CryptoRand_Generate(ivRNG.t.size, ivRNG.t.buffer);
 
         // Marshal IV to buffer
-        buffer = sensitiveData;
-        TPM2B_IV_Marshal(&ivRNG, &buffer, NULL);
+        buffer     = sensitiveData;
+        bufferSize = ivSize;
+        TPM2B_IV_Marshal(&ivRNG, &buffer, &bufferSize);
 
         // adjust sensitive data starting after IV area
         sensitiveData += ivSize;
@@ -881,29 +1190,36 @@ ProduceOuterWrap(OBJECT* protector,   // IN: The handle of the object that provi
         iv = &ivRNG;
     }
     // Compute symmetric key parameters for outer buffer encryption
-    ComputeProtectionKeyParms(
-        protector, hashAlg, name, seed, &symAlg, &keyBits, &symKey);
+    if(!ComputeProtectionKeyParms(
+           protector, hashAlg, name, seed, &symAlg, &keyBits, &symKey))
+    {
+        return 0;
+    }
     // Encrypt inner buffer in place
-    CryptSymmetricEncrypt(sensitiveData,
-                          symAlg,
-                          keyBits,
-                          symKey.t.buffer,
-                          iv,
-                          TPM_ALG_CFB,
-                          dataSize,
-                          sensitiveData);
+    CryptoSym_Encrypt(sensitiveData,
+                      symAlg,
+                      keyBits,
+                      symKey.t.buffer,
+                      iv,
+                      TPM_ALG_CFB,
+                      dataSize,
+                      sensitiveData);
     // Compute outer integrity.  Integrity computation includes the optional IV
     // area
-    ComputeOuterIntegrity(name,
-                          protector,
-                          hashAlg,
-                          seed,
-                          dataSize + ivSize,
-                          outerBuffer + integritySize,
-                          &integrity);
+    if(!ComputeOuterIntegrity(name,
+                              protector,
+                              hashAlg,
+                              seed,
+                              dataSize + ivSize,
+                              outerBuffer + integritySize,
+                              &integrity))
+    {
+        return 0;
+    }
     // Add integrity at the beginning of outer buffer
-    buffer = outerBuffer;
-    TPM2B_DIGEST_Marshal(&integrity, &buffer, NULL);
+    buffer     = outerBuffer;
+    bufferSize = integritySize;
+    TPM2B_DIGEST_Marshal(&integrity, &buffer, &bufferSize);
 
     // return the total size in outer wrap
     return dataSize + integritySize + ivSize;
@@ -939,8 +1255,8 @@ UnwrapOuter(OBJECT* protector,   // IN: The object that provides
 )
 {
     TPM_RC        result;
-    TPM_ALG_ID    symAlg = TPM_ALG_NULL;
-    TPM2B_SYM_KEY symKey;
+    TPM_ALG_ID    symAlg  = TPM_ALG_NULL;
+    TPM2B_SYM_KEY symKey  = {0};
     UINT16        keyBits = 0;
     TPM2B_IV      ivIn;  // input IV retrieved from input buffer
     TPM2B_IV*     iv = NULL;
@@ -949,6 +1265,9 @@ UnwrapOuter(OBJECT* protector,   // IN: The object that provides
     TPM2B_DIGEST  integrity;
     INT32         size;
     //
+    VERIFY(
+        CryptoHash_IsValidAlg(hashAlg, FALSE), FATAL_ERROR_INTERNAL, TPM_RC_FAILURE);
+
     // Unmarshal integrity
     sensitiveData = outerBuffer;
     size          = (INT32)dataSize;
@@ -956,19 +1275,25 @@ UnwrapOuter(OBJECT* protector,   // IN: The object that provides
     if(result == TPM_RC_SUCCESS)
     {
         // Compute integrity to compare
-        ComputeOuterIntegrity(name,
-                              protector,
-                              hashAlg,
-                              seed,
-                              (UINT16)size,
-                              sensitiveData,
-                              &integrityToCompare);
+        if(!ComputeOuterIntegrity(name,
+                                  protector,
+                                  hashAlg,
+                                  seed,
+                                  (UINT16)size,
+                                  sensitiveData,
+                                  &integrityToCompare))
+        {
+            return TPM_RC_FAILURE;
+        }
         // Compare outer blob integrity
         if(!MemoryEqual2B(&integrity.b, &integrityToCompare.b))
             return TPM_RCS_INTEGRITY;
         // Get the symmetric algorithm parameters used for encryption
-        ComputeProtectionKeyParms(
-            protector, hashAlg, name, seed, &symAlg, &keyBits, &symKey);
+        if(!ComputeProtectionKeyParms(
+               protector, hashAlg, name, seed, &symAlg, &keyBits, &symKey))
+        {
+            return TPM_RC_FAILURE;
+        }
         // Retrieve IV if it is used
         if(useIV)
         {
@@ -977,7 +1302,7 @@ UnwrapOuter(OBJECT* protector,   // IN: The object that provides
             {
                 // The input iv size for CFB must match the encryption algorithm
                 // block size
-                if(ivIn.t.size != CryptGetSymmetricBlockSize(symAlg, keyBits))
+                if(ivIn.t.size != CryptoSym_GetBlockSize(symAlg, keyBits))
                     result = TPM_RC_VALUE;
                 else
                     iv = &ivIn;
@@ -985,17 +1310,17 @@ UnwrapOuter(OBJECT* protector,   // IN: The object that provides
         }
     }
     // If no errors, decrypt private in place. Since this function uses CFB,
-    // CryptSymmetricDecrypt() will not return any errors. It may fail but it will
+    // CryptoSym_Decrypt() will not return any errors. It may fail but it will
     // not return an error.
     if(result == TPM_RC_SUCCESS)
-        CryptSymmetricDecrypt(sensitiveData,
-                              symAlg,
-                              keyBits,
-                              symKey.t.buffer,
-                              iv,
-                              TPM_ALG_CFB,
-                              (UINT16)size,
-                              sensitiveData);
+        CryptoSym_Decrypt(sensitiveData,
+                          symAlg,
+                          keyBits,
+                          symKey.t.buffer,
+                          iv,
+                          TPM_ALG_CFB,
+                          (UINT16)size,
+                          sensitiveData);
     return result;
 }
 
@@ -1005,54 +1330,58 @@ UnwrapOuter(OBJECT* protector,   // IN: The object that provides
 // 'nameAlg'
 // Returns the size of the marshaled area.  0 indicates an error
 static UINT16 MarshalSensitive(
-    OBJECT*         parent,     // IN: the object parent (optional)
-    BYTE*           buffer,     // OUT: receiving buffer
-    TPMT_SENSITIVE* sensitive,  // IN: the sensitive area to marshal
-    TPMI_ALG_HASH   nameAlg     // IN:
+    OBJECT*         parent,      // IN: the object parent (optional)
+    BYTE*           buffer,      // OUT: receiving buffer
+    TPMT_PUBLIC*    publicArea,  // IN: the public area
+    TPMT_SENSITIVE* sensitive,   // IN: the sensitive area to marshal
+    TPMI_ALG_HASH   nameAlg      // IN:
 )
 {
+    pAssert_RC(buffer != NULL && publicArea != NULL && sensitive != NULL);
+
     BYTE* sizeField = buffer;  // saved so that size can be
-                               // marshaled after it is known
+    // marshaled after it is known
+    // TODO: This really needs to be passed as an input to this function.
+    // For now, we assume that the buffer is at least sizeof(TPMT_SENSITIVE).
+    INT32  bufferSize = sizeof(TPMT_SENSITIVE);
     UINT16 retVal;
     //
     // Pad the authValue if needed
-    MemoryPad2B(&sensitive->authValue.b, CryptHashGetDigestSize(nameAlg));
+    MemoryPad2B(&sensitive->authValue.b, CryptoCommon_HashGetDigestSize(nameAlg));
     buffer += 2;
 
-#if !ALG_RSA
+#if ALG_RSA && RSA_INTERNAL_PRIVATE
+    // If the RSA backend expands the TPM2B_PRIVATE_KEY_RSA to a special
+    // internal format, we may need to deal with it.
+    // If it's an RSA key, and the parent isn't fixedTPM, then canonicalize the
+    // private key (to the spec-compliant wire format). Otherwise, leave it in
+    // its potentially-expanded form.
+    if((publicArea->type == TPM_ALG_RSA
+        && (parent == NULL
+            || !IS_ATTRIBUTE(
+                parent->publicArea.objectAttributes, TPMA_OBJECT, fixedTPM))))
+    {
+        if(CryptoRsa_CanonicalizePrivate(publicArea, &sensitive->sensitive.rsa)
+           != TPM_RC_SUCCESS)
+        {
+            FAIL_RC(FATAL_ERROR_INTERNAL);
+        }
+    }
+#else
     NOT_REFERENCED(parent);
-#endif
+    NOT_REFERENCED(publicArea);
+#endif  // ALG_RSA && RSA_INTERNAL_PRIVATE
 
     // Marshal the structure
-#if ALG_RSA
-    // If the sensitive size is the special case for a prime in the type
-    if((sensitive->sensitive.rsa.t.size & RSA_prime_flag) > 0)
     {
-        pAssert_ZERO(sensitive->sensitiveType == ALG_RSA_VALUE);
-        UINT16 sizeSave = sensitive->sensitive.rsa.t.size;
-        //
-        // Turn off the flag that indicates that the sensitive->sensitive contains
-        // the CRT form of the exponent.
-        sensitive->sensitive.rsa.t.size &= ~(RSA_prime_flag);
-        // If the parent isn't fixedTPM, then truncate the sensitive data to be
-        // the size of the prime. Otherwise, leave it at the current size which
-        // is the full CRT size.
-        if(parent == NULL
-           || !IS_ATTRIBUTE(
-               parent->publicArea.objectAttributes, TPMA_OBJECT, fixedTPM))
-            sensitive->sensitive.rsa.t.size /= 5;
-        retVal = TPMT_SENSITIVE_Marshal(sensitive, &buffer, NULL);
-        // Restore the flag and the size.
-        sensitive->sensitive.rsa.t.size = sizeSave;
+        TPMT_SENSITIVE_Marshal(sensitive, &buffer, &bufferSize);
     }
-    else
-#endif
-    {
-        retVal = TPMT_SENSITIVE_Marshal(sensitive, &buffer, NULL);
-    }
+    retVal     = (UINT16)(sizeof(TPMT_SENSITIVE) - bufferSize);
 
+    bufferSize = sizeof(UINT16);
     // Marshal the size
-    retVal = (UINT16)(retVal + UINT16_Marshal(&retVal, &sizeField, NULL));
+    UINT16_Marshal(&retVal, &sizeField, &bufferSize);
+    retVal += sizeof(UINT16);
 
     return retVal;
 }
@@ -1064,14 +1393,15 @@ static UINT16 MarshalSensitive(
 //  2. apply encryption to the sensitive area.
 //  3. apply outer integrity computation.
 TPM_RC SensitiveToPrivate(
-    TPMT_SENSITIVE* sensitive,  // IN: sensitive structure
-    TPM2B_NAME*     name,       // IN: the name of the object
-    OBJECT*         parent,     // IN: The parent object
-    TPM_ALG_ID      nameAlg,    // IN: hash algorithm in public area.  This
-                                //     parameter is used when parentHandle is
-                                //     NULL, in which case the object is
-                                //     temporary.
-    TPM2B_PRIVATE* outPrivate   // OUT: output private structure
+    TPMT_PUBLIC*    publicArea,  // IN: the public area
+    TPMT_SENSITIVE* sensitive,   // IN: sensitive structure
+    TPM2B_NAME*     name,        // IN: the name of the object
+    OBJECT*         parent,      // IN: The parent object
+    TPM_ALG_ID      nameAlg,     // IN: hash algorithm in public area.  This
+                                 //     parameter is used when parentHandle is
+                                 //     NULL, in which case the object is
+                                 //     temporary.
+    TPM2B_PRIVATE* outPrivate    // OUT: output private structure
 )
 {
     BYTE*         sensitiveData;  // pointer to the sensitive data
@@ -1097,7 +1427,7 @@ TPM_RC SensitiveToPrivate(
     sensitiveData = outPrivate->t.buffer;
 
     // Compute the integrity size
-    integritySize = sizeof(UINT16) + CryptHashGetDigestSize(hashAlg);
+    integritySize = sizeof(UINT16) + CryptoCommon_HashGetDigestSize(hashAlg);
 
     // Reserve space for integrity
     sensitiveData += integritySize;
@@ -1109,12 +1439,15 @@ TPM_RC SensitiveToPrivate(
     sensitiveData += ivSize;
 
     // Marshal the sensitive area including authValue size adjustments.
-    dataSize = MarshalSensitive(parent, sensitiveData, sensitive, nameAlg);
+    dataSize =
+        MarshalSensitive(parent, sensitiveData, publicArea, sensitive, nameAlg);
     pAssert_RC(dataSize != 0);  // 0 indicates a failure mode assertion
 
     //Produce outer wrap, including encryption and HMAC
     outPrivate->t.size = ProduceOuterWrap(
         parent, &name->b, hashAlg, NULL, TRUE, dataSize, outPrivate->t.buffer);
+    // ProduceOuterWrap can enter failure mode, so check before returning.
+    VERIFY_NOT_FAILED();
 
     return TPM_RC_SUCCESS;
 }
@@ -1173,7 +1506,7 @@ PrivateToSensitive(TPM2B*     inPrivate,  // IN: input private structure
     if(result != TPM_RC_SUCCESS)
         return result;
     // Compute the inner integrity size.
-    integritySize = sizeof(UINT16) + CryptHashGetDigestSize(hashAlg);
+    integritySize = sizeof(UINT16) + CryptoCommon_HashGetDigestSize(hashAlg);
 
     // Get iv size
     ivSize = GetIV2BSize(parent);
@@ -1189,7 +1522,9 @@ PrivateToSensitive(TPM2B*     inPrivate,  // IN: input private structure
     if(result == TPM_RC_SUCCESS)
     {
         if((dataSizeInput + sizeof(UINT16)) != dataSize)
+        {
             result = TPM_RC_SENSITIVE;
+        }
         else
         {
             // Unmarshal sensitive buffer to sensitive structure
@@ -1210,6 +1545,7 @@ PrivateToSensitive(TPM2B*     inPrivate,  // IN: input private structure
 //  2. apply inner wrap to the sensitive area if required
 //  3. apply outer wrap if required
 TPM_RC SensitiveToDuplicate(
+    TPMT_PUBLIC*    publicArea,   // IN: the public area
     TPMT_SENSITIVE* sensitive,    // IN: sensitive structure
     TPM2B*          name,         // IN: the name of the object
     OBJECT*         parent,       // IN: The new parent object
@@ -1256,7 +1592,7 @@ TPM_RC SensitiveToDuplicate(
         innerHash = nameAlg;
 
         // Adjust sensitive data pointer
-        sensitiveData += sizeof(UINT16) + CryptHashGetDigestSize(innerHash);
+        sensitiveData += sizeof(UINT16) + CryptoCommon_HashGetDigestSize(innerHash);
     }
     // Find out if outer wrap is required
     if(seed->size != 0)
@@ -1267,10 +1603,10 @@ TPM_RC SensitiveToDuplicate(
         outerHash = parent->publicArea.nameAlg;
 
         // Adjust sensitive data pointer
-        sensitiveData += sizeof(UINT16) + CryptHashGetDigestSize(outerHash);
+        sensitiveData += sizeof(UINT16) + CryptoCommon_HashGetDigestSize(outerHash);
     }
     // Marshal sensitive area
-    dataSize = MarshalSensitive(NULL, sensitiveData, sensitive, nameAlg);
+    dataSize = MarshalSensitive(NULL, sensitiveData, publicArea, sensitive, nameAlg);
     pAssert_RC(dataSize != 0);  // 0 indicates a failure mode assertion
 
     // Apply inner wrap for duplication blob.  It includes both integrity and
@@ -1282,13 +1618,13 @@ TPM_RC SensitiveToDuplicate(
         innerBuffer       = outPrivate->t.buffer;
         // Skip outer integrity space
         if(doOuterWrap)
-            innerBuffer += sizeof(UINT16) + CryptHashGetDigestSize(outerHash);
+            innerBuffer += sizeof(UINT16) + CryptoCommon_HashGetDigestSize(outerHash);
         dataSize = ProduceInnerIntegrity(name, innerHash, dataSize, innerBuffer);
         // Generate inner encryption key if needed
         if(innerSymKey->t.size == 0)
         {
             innerSymKey->t.size = (symDef->keyBits.sym + 7) / 8;
-            CryptRandomGenerate(innerSymKey->t.size, innerSymKey->t.buffer);
+            CryptoRand_Generate(innerSymKey->t.size, innerSymKey->t.buffer);
 
             // TPM generates symmetric encryption.  Set the flag to FALSE
             symKeyInput = FALSE;
@@ -1300,14 +1636,14 @@ TPM_RC SensitiveToDuplicate(
         }
 
         // Encrypt inner buffer in place
-        VERIFY_RC(CryptSymmetricEncrypt(innerBuffer,
-                                        symDef->algorithm,
-                                        symDef->keyBits.sym,
-                                        innerSymKey->t.buffer,
-                                        NULL,
-                                        TPM_ALG_CFB,
-                                        dataSize,
-                                        innerBuffer));
+        VERIFY_RC(CryptoSym_Encrypt(innerBuffer,
+                                    symDef->algorithm,
+                                    symDef->keyBits.sym,
+                                    innerSymKey->t.buffer,
+                                    NULL,
+                                    TPM_ALG_CFB,
+                                    dataSize,
+                                    innerBuffer));
 
         // If the symmetric encryption key is imported, clear the buffer for
         // output
@@ -1320,6 +1656,8 @@ TPM_RC SensitiveToDuplicate(
     {
         dataSize = ProduceOuterWrap(
             parent, name, outerHash, seed, FALSE, dataSize, outPrivate->t.buffer);
+        // ProduceOuterWrap can enter failure mode, so check before returning.
+        VERIFY_NOT_FAILED();
     }
     // Data size for output
     outPrivate->t.size = dataSize;
@@ -1386,8 +1724,8 @@ DuplicateToSensitive(
         if(result != TPM_RC_SUCCESS)
             return result;
         // Adjust sensitive data pointer and size
-        sensitiveData += sizeof(UINT16) + CryptHashGetDigestSize(outerHash);
-        dataSize -= sizeof(UINT16) + CryptHashGetDigestSize(outerHash);
+        sensitiveData += sizeof(UINT16) + CryptoCommon_HashGetDigestSize(outerHash);
+        dataSize -= sizeof(UINT16) + CryptoCommon_HashGetDigestSize(outerHash);
     }
     // Find out if inner wrap is applied
     if(symDef->algorithm != TPM_ALG_NULL)
@@ -1396,21 +1734,21 @@ DuplicateToSensitive(
         pAssert_RC(innerSymKey->size == (symDef->keyBits.sym + 7) / 8);
 
         // Decrypt inner buffer in place
-        CryptSymmetricDecrypt(sensitiveData,
-                              symDef->algorithm,
-                              symDef->keyBits.sym,
-                              innerSymKey->buffer,
-                              NULL,
-                              TPM_ALG_CFB,
-                              dataSize,
-                              sensitiveData);
+        CryptoSym_Decrypt(sensitiveData,
+                          symDef->algorithm,
+                          symDef->keyBits.sym,
+                          innerSymKey->buffer,
+                          NULL,
+                          TPM_ALG_CFB,
+                          dataSize,
+                          sensitiveData);
         // Check inner integrity
         result = CheckInnerIntegrity(name, nameAlg, dataSize, sensitiveData);
         if(result != TPM_RC_SUCCESS)
             return result;
         // Adjust sensitive data pointer and size
-        sensitiveData += sizeof(UINT16) + CryptHashGetDigestSize(nameAlg);
-        dataSize -= sizeof(UINT16) + CryptHashGetDigestSize(nameAlg);
+        sensitiveData += sizeof(UINT16) + CryptoCommon_HashGetDigestSize(nameAlg);
+        dataSize -= sizeof(UINT16) + CryptoCommon_HashGetDigestSize(nameAlg);
     }
     // Unmarshal input data size
     buffer = sensitiveData;
@@ -1447,7 +1785,8 @@ TPM_RC SecretToCredential(TPM2B_DIGEST*    secret,      // IN: secret informatio
                           TPM2B_ID_OBJECT* outIDObject  // OUT: output credential
 )
 {
-    BYTE*         buffer;         // Auxiliary buffer pointer
+    BYTE*         buffer;  // Auxiliary buffer pointer
+    INT32         bufferSize;
     BYTE*         sensitiveData;  // pointer to the sensitive data
     TPMI_ALG_HASH outerHash;      // The hash algorithm for outer wrap
     UINT16        dataSize;       // data blob size
@@ -1459,14 +1798,20 @@ TPM_RC SecretToCredential(TPM2B_DIGEST*    secret,      // IN: secret informatio
 
     // Marshal secret area to credential buffer, leave space for integrity
     sensitiveData = outIDObject->t.credential + sizeof(UINT16)
-                    + CryptHashGetDigestSize(outerHash);
+                    + CryptoCommon_HashGetDigestSize(outerHash);
     // Marshal secret area
-    buffer   = sensitiveData;
-    dataSize = TPM2B_DIGEST_Marshal(secret, &buffer, NULL);
+    buffer     = sensitiveData;
+    bufferSize = sizeof(outIDObject->t.credential) - sizeof(UINT16)
+                 - CryptoCommon_HashGetDigestSize(outerHash);
+    TPM2B_DIGEST_Marshal(secret, &buffer, &bufferSize);
+    dataSize = (UINT16)(sizeof(outIDObject->t.credential) - sizeof(UINT16)
+                        - CryptoCommon_HashGetDigestSize(outerHash) - bufferSize);
 
     // Apply outer wrap
     outIDObject->t.size = ProduceOuterWrap(
         protector, name, outerHash, seed, FALSE, dataSize, outIDObject->t.credential);
+    // ProduceOuterWrap can enter failure mode, so check before returning.
+    VERIFY_NOT_FAILED();
     return TPM_RC_SUCCESS;
 }
 
@@ -1513,10 +1858,10 @@ CredentialToSecret(TPM2B*        inIDObject,  // IN: input credential blob
     if(result == TPM_RC_SUCCESS)
     {
         // Compute the beginning of sensitive data
-        sensitiveData =
-            inIDObject->buffer + sizeof(UINT16) + CryptHashGetDigestSize(outerHash);
-        dataSize =
-            inIDObject->size - (sizeof(UINT16) + CryptHashGetDigestSize(outerHash));
+        sensitiveData = inIDObject->buffer + sizeof(UINT16)
+                        + CryptoCommon_HashGetDigestSize(outerHash);
+        dataSize = inIDObject->size
+                   - (sizeof(UINT16) + CryptoCommon_HashGetDigestSize(outerHash));
         // Unmarshal secret buffer to TPM2B_DIGEST structure
         buffer = sensitiveData;
         size   = (INT32)dataSize;
@@ -1525,7 +1870,9 @@ CredentialToSecret(TPM2B*        inIDObject,  // IN: input credential blob
         // If there were no other unmarshaling errors, make sure that the
         // expected amount of data was recovered
         if(result == TPM_RC_SUCCESS && size != 0)
+        {
             return TPM_RC_SIZE;
+        }
     }
     return result;
 }

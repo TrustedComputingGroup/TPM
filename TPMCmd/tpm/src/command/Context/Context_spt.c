@@ -59,7 +59,7 @@ TPM_RC ComputeContextProtectionKey(TPMS_CONTEXT*  contextBlob,  // IN: context b
     symKey->t.size = CONTEXT_ENCRYPT_KEY_BYTES;
     symKeyBits     = CONTEXT_ENCRYPT_KEY_BITS;
     // Get the size of the IV for the algorithm
-    iv->t.size = CryptGetSymmetricBlockSize(CONTEXT_ENCRYPT_ALG, symKeyBits);
+    iv->t.size = CryptoSym_GetBlockSize(CONTEXT_ENCRYPT_ALG, symKeyBits);
 
     // Get proof value
     result = HierarchyGetProof(contextBlob->hierarchy, &proof);
@@ -67,15 +67,15 @@ TPM_RC ComputeContextProtectionKey(TPMS_CONTEXT*  contextBlob,  // IN: context b
         return result;
 
     // KDFa to generate symmetric key and IV value
-    CryptKDFa(CONTEXT_INTEGRITY_HASH_ALG,
-              &proof.b,
-              CONTEXT_KEY,
-              &sequence2B.b,
-              &handle2B.b,
-              (symKey->t.size + iv->t.size) * 8,
-              kdfResult,
-              NULL,
-              FALSE);
+    CryptoKdf_KDFa(CONTEXT_INTEGRITY_HASH_ALG,
+                   &proof.b,
+                   CONTEXT_KEY,
+                   &sequence2B.b,
+                   &handle2B.b,
+                   (symKey->t.size + iv->t.size) * 8,
+                   kdfResult,
+                   NULL,
+                   FALSE);
 
     MemorySet(proof.b.buffer, 0, proof.b.size);
 
@@ -137,7 +137,7 @@ TPM_RC ComputeContextIntegrity(TPMS_CONTEXT* contextBlob,  // IN: context blob
 
     // Start HMAC
     integrity->t.size =
-        CryptHmacStart2B(&hmacState, CONTEXT_INTEGRITY_HASH_ALG, &proof.b);
+        CryptoCommon_HmacStart2B(&hmacState, CONTEXT_INTEGRITY_HASH_ALG, &proof.b);
 
     MemorySet(proof.b.buffer, 0, proof.b.size);
 
@@ -146,86 +146,32 @@ TPM_RC ComputeContextIntegrity(TPMS_CONTEXT* contextBlob,  // IN: context blob
 
     // Adding total reset counter so that the context cannot be
     // used after a TPM Reset
-    CryptDigestUpdateInt(
+    CryptoCommon_DigestUpdateInt(
         &hmacState.hashState, sizeof(gp.totalResetCount), gp.totalResetCount);
 
     // If this is a ST_CLEAR object, add the clear count
     // so that this context cannot be loaded after a TPM Restart
     if(contextBlob->savedHandle == 0x80000002)
-        CryptDigestUpdateInt(
+        CryptoCommon_DigestUpdateInt(
             &hmacState.hashState, sizeof(gr.clearCount), gr.clearCount);
 
     // Adding sequence number to the HMAC to make sure that it doesn't
     // get changed
-    CryptDigestUpdateInt(
+    CryptoCommon_DigestUpdateInt(
         &hmacState.hashState, sizeof(contextBlob->sequence), contextBlob->sequence);
 
     // Protect the handle
-    CryptDigestUpdateInt(&hmacState.hashState,
-                         sizeof(contextBlob->savedHandle),
-                         contextBlob->savedHandle);
+    CryptoCommon_DigestUpdateInt(&hmacState.hashState,
+                                 sizeof(contextBlob->savedHandle),
+                                 contextBlob->savedHandle);
 
     // Adding sensitive contextData, skip the leading integrity area
-    CryptDigestUpdate(&hmacState.hashState,
-                      contextBlob->contextBlob.t.size - integritySize,
-                      contextBlob->contextBlob.t.buffer + integritySize);
+    CryptoHash_DigestUpdate(&hmacState.hashState,
+                            contextBlob->contextBlob.t.size - integritySize,
+                            contextBlob->contextBlob.t.buffer + integritySize);
 
     // Complete HMAC
-    CryptHmacEnd2B(&hmacState, &integrity->b);
+    CryptoCommon_HmacEnd2B(&hmacState, &integrity->b);
 
     return TPM_RC_SUCCESS;
-}
-
-//*** SequenceDataExport();
-// This function is used scan through the sequence object and
-// either modify the hash state data for export (contextSave) or to
-// import it into the internal format (contextLoad).
-// This function should only be called after the sequence object has been copied
-// to the context buffer (contextSave) or from the context buffer into the sequence
-// object. The presumption is that the context buffer version of the data is the
-// same size as the internal representation so nothing outsize of the hash context
-// area gets modified.
-void SequenceDataExport(
-    HASH_OBJECT*        object,       // IN: an internal hash object
-    HASH_OBJECT_BUFFER* exportObject  // OUT: a sequence context in a buffer
-)
-{
-    // If the hash object is not an event, then only one hash context is needed
-    int count = (object->attributes.eventSeq) ? HASH_COUNT : 1;
-
-    for(count--; count >= 0; count--)
-    {
-        HASH_STATE* hash       = &object->state.hashState[count];
-        size_t      offset     = (BYTE*)hash - (BYTE*)object;
-        BYTE*       exportHash = &((BYTE*)exportObject)[offset];
-
-        CryptHashExportState(hash, (EXPORT_HASH_STATE*)exportHash);
-    }
-}
-
-//*** SequenceDataImport();
-// This function is used scan through the sequence object and
-// either modify the hash state data for export (contextSave) or to
-// import it into the internal format (contextLoad).
-// This function should only be called after the sequence object has been copied
-// to the context buffer (contextSave) or from the context buffer into the sequence
-// object. The presumption is that the context buffer version of the data is the
-// same size as the internal representation so nothing outsize of the hash context
-// area gets modified.
-void SequenceDataImport(
-    HASH_OBJECT*        object,       // IN/OUT: an internal hash object
-    HASH_OBJECT_BUFFER* exportObject  // IN/OUT: a sequence context in a buffer
-)
-{
-    // If the hash object is not an event, then only one hash context is needed
-    int count = (object->attributes.eventSeq) ? HASH_COUNT : 1;
-
-    for(count--; count >= 0; count--)
-    {
-        HASH_STATE* hash       = &object->state.hashState[count];
-        size_t      offset     = (BYTE*)hash - (BYTE*)object;
-        BYTE*       importHash = &((BYTE*)exportObject)[offset];
-        //
-        CryptHashImportState(hash, (EXPORT_HASH_STATE*)importHash);
-    }
 }

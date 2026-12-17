@@ -10,14 +10,17 @@
 //      TPM_RC_SIZE           size of input authPolicy is not consistent with
 //                            input hash algorithm
 TPM_RC
-TPM2_SetPrimaryPolicy(SetPrimaryPolicy_In* in  // IN: input parameter list
-)
+TPM2_SetPrimaryPolicy(SetPrimaryPolicy_In* in,    // IN: input parameter list
+                      SetPrimaryPolicy_Out* out)  // OUT: Empty
 {
     // Input Validation
+    
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Check the authPolicy consistent with hash algorithm. If the policy size is
     // zero, then the algorithm is required to be TPM_ALG_NULL
-    if(in->authPolicy.t.size != CryptHashGetDigestSize(in->hashAlg))
+    if(in->authPolicy.t.size != CryptoCommon_HashGetDigestSize(in->hashAlg))
         return TPM_RCS_SIZE + RC_SetPrimaryPolicy_authPolicy;
 
     // The command need NV update for OWNER and ENDORSEMENT hierarchy, and

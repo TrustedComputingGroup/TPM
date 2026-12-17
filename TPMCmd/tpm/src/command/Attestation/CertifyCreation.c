@@ -28,24 +28,35 @@ TPM2_CertifyCreation(CertifyCreation_In*  in,  // IN: input parameter list
     // Input Validation
     // Cannot certify creation of a sequence object
     if(ObjectIsSequence(certified))
+    {
         return TPM_RCS_TYPE + RC_CertifyCreation_objectHandle;
+    }
 
-    if(!IsSigningObject(signObject))
+    // This command tolerates NULL signObject, returning a NULL signature below.
+    if(signObject != NULL && !IsSigningObject(signObject))
+    {
         return TPM_RCS_KEY + RC_CertifyCreation_signHandle;
-    if(!CryptSelectSignScheme(signObject, &in->inScheme))
+    }
+    if(!SelectAttestSignScheme(signObject, &in->inScheme))
+    {
         return TPM_RCS_SCHEME + RC_CertifyCreation_inScheme;
+    }
 
     pAssert_RC(certified != NULL);
     // CertifyCreation specific input validation
     // Re-compute ticket
-    result = TicketComputeCreation(
+    result = CryptoCommon_TicketComputeCreation(
         in->creationTicket.hierarchy, &certified->name, &in->creationHash, &ticket);
     if(result != TPM_RC_SUCCESS)
+    {
         return result;
+    }
 
     // Compare ticket
     if(!MemoryEqual2B(&ticket.digest.b, &in->creationTicket.digest.b))
+    {
         return TPM_RCS_TICKET + RC_CertifyCreation_creationTicket;
+    }
 
     // Command Output
     // Common fields

@@ -154,10 +154,62 @@ ObjectCreateEventSequence(TPM2B_AUTH*     auth,      // IN: authValue
                           TPMI_DH_OBJECT* newHandle  // OUT: sequence object handle
 );
 
-//*** ObjectTerminateEvent()
+#if CC_SignSequenceStart
+//*** ObjectCreateSignSequence()
+// This function creates a signing sequence object.
+//
+//  Return Type: TPM_RC
+//      TPM_RC_OBJECT_MEMORY        if there is no free slot for an object
+//      TPM_RC_SIZE                 'context' is too large for the scheme
+//      TPM_RC_FAILURE              the sequence could not be started
+TPM_RC
+ObjectCreateSignSequence(
+    OBJECT*              signKey,   // IN: the key that will complete the sequence
+    TPM2B_AUTH*          auth,      // IN: authValue for use of the sequence
+    TPM2B_SIGNATURE_CTX* context,   // IN: additional signing context
+    TPMI_DH_OBJECT*      newHandle  // OUT: sequence object handle
+);
+
+//*** ObjectSignSequenceUpdate()
+// This function adds data to a signing sequence object.
+//  Return Type: TPM_RC
+//      TPM_RC_FAILURE              the sequence could not be updated
+TPM_RC
+ObjectSignSequenceUpdate(SEQUENCE_OBJECT*  sequenceObject,  // IN/OUT: the sequence
+                         TPM2B_MAX_BUFFER* buffer           // IN: data to add
+);
+#endif  // CC_SignSequenceStart
+
+#if CC_VerifySequenceStart
+//*** ObjectCreateVerifySequence()
+// This function creates a signature verification sequence object.
+//
+//  Return Type: TPM_RC
+//      TPM_RC_OBJECT_MEMORY        if there is no free slot for an object
+//      TPM_RC_SIZE                 'context' is too large for the scheme
+//      TPM_RC_FAILURE              the sequence could not be started
+TPM_RC
+ObjectCreateVerifySequence(
+    OBJECT*              signKey,   // IN: the key that will verify the signature
+    TPM2B_AUTH*          auth,      // IN: authValue for use of the sequence
+    TPM2B_SIGNATURE_CTX* context,   // IN: additional signing context
+    TPMI_DH_OBJECT*      newHandle  // OUT: sequence object handle
+);
+
+//*** ObjectVerifySequenceUpdate()
+// This function adds data to a signature verification sequence object.
+//  Return Type: TPM_RC
+//      TPM_RC_FAILURE              the sequence could not be updated
+TPM_RC
+ObjectVerifySequenceUpdate(SEQUENCE_OBJECT*  sequenceObject,  // IN/OUT: the sequence
+                           TPM2B_MAX_BUFFER* buffer           // IN: data to add
+);
+#endif  // CC_VerifySequenceStart
+
+//*** ObjectTerminateDRTMEvent()
 // This function is called to close out the event sequence and clean up the hash
 // context states.
-void ObjectTerminateEvent(void);
+void ObjectTerminateDRTMEvent(void);
 
 //*** ObjectContextLoad()
 // This function loads an object from a saved object context.
@@ -225,7 +277,8 @@ void ComputeQualifiedName(
 //*** ObjectIsStorage()
 // This function determines if an object has the attributes associated
 // with a parent. A parent is an asymmetric or symmetric block cipher key
-// that has its 'restricted' and 'decrypt' attributes SET, and 'sign' CLEAR.
+// that has its 'restricted' and 'decrypt' attributes SET, and 'sign' CLEAR,
+// and a valid non-NULL nameAlg.
 //  Return Type: BOOL
 //      TRUE(1)         object is a storage key
 //      FALSE(0)        object is not a storage key

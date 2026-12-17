@@ -17,7 +17,7 @@ TPM2_ECC_Parameters(ECC_Parameters_In*  in,  // IN: input parameter list
     // Command Output
 
     // Get ECC curve parameters
-    if(CryptEccGetParameters(in->curveID, &out->parameters))
+    if(CryptoEcc_GetParameters(in->curveID, &out->parameters))
         return TPM_RC_SUCCESS;
     else
         return TPM_RCS_VALUE + RC_ECC_Parameters_curveID;

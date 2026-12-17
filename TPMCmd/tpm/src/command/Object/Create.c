@@ -96,7 +96,7 @@ TPM2_Create(Create_In*  in,  // IN: input parameter list
 
     // Command Output
     // Create the object using the default TPM random-number generator
-    result = CryptCreateObject(newObject, &in->inSensitive.sensitive, NULL);
+    result = CryptoCommon_CreateObject(newObject, &in->inSensitive.sensitive, NULL);
     if(result != TPM_RC_SUCCESS)
         return result;
     // Fill in creation data
@@ -110,15 +110,16 @@ TPM2_Create(Create_In*  in,  // IN: input parameter list
         return result;
 
     // Compute creation ticket
-    result = TicketComputeCreation(EntityGetHierarchy(in->parentHandle),
-                                   &newObject->name,
-                                   &out->creationHash,
-                                   &out->creationTicket);
+    result = CryptoCommon_TicketComputeCreation(EntityGetHierarchy(in->parentHandle),
+                                                &newObject->name,
+                                                &out->creationHash,
+                                                &out->creationTicket);
     if(result != TPM_RC_SUCCESS)
         return result;
 
     // Prepare output private data from sensitive
-    result               = SensitiveToPrivate(&newObject->sensitive,
+    result               = SensitiveToPrivate(publicArea,
+                                &newObject->sensitive,
                                 &newObject->name,
                                 parentObject,
                                 publicArea->nameAlg,

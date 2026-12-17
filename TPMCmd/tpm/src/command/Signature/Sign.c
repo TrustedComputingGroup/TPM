@@ -33,9 +33,10 @@ TPM2_Sign(Sign_In*  in,  // IN: input parameter list
     TPM_RC            result;
     TPMT_TK_HASHCHECK ticket;
     OBJECT*           signObject = HandleToObject(in->keyHandle);
+    TPMI_ALG_HASH     hashAlg;
     //
     // Input Validation
-    if(!IsSigningObject(signObject))
+    if(signObject == NULL || !IsSigningObject(signObject))
     {
         return TPM_RCS_KEY + RC_Sign_keyHandle;
     }
@@ -49,10 +50,11 @@ TPM2_Sign(Sign_In*  in,  // IN: input parameter list
     // Pick a scheme for signing. If the input signing scheme is not compatible
     // with the default scheme or the signing key type, return an error. If a
     // valid hash algorithm is not specified, return an error.
-    if(!CryptSelectSignScheme(signObject, &in->inScheme))
+    if(!CryptoCommon_SelectSignScheme(signObject, &in->inScheme))
     {
         return TPM_RCS_SCHEME + RC_Sign_inScheme;
     }
+    hashAlg = CryptoCommon_GetSignSchemeHashAlg(&in->inScheme);
 
     // If validation is provided, or the key is restricted, check the ticket
     if(in->validation.digest.t.size != 0
@@ -60,10 +62,8 @@ TPM2_Sign(Sign_In*  in,  // IN: input parameter list
            signObject->publicArea.objectAttributes, TPMA_OBJECT, restricted))
     {
         // Compute and compare ticket
-        result = TicketComputeHashCheck(in->validation.hierarchy,
-                                        in->inScheme.details.any.hashAlg,
-                                        &in->digest,
-                                        &ticket);
+        result = CryptoCommon_TicketComputeHashCheck(
+            in->validation.hierarchy, hashAlg, &in->digest, &ticket);
         if(result != TPM_RC_SUCCESS)
             return result;
 
@@ -76,15 +76,15 @@ TPM2_Sign(Sign_In*  in,  // IN: input parameter list
     // NOTE: this does not guarantee that the 'digest' is actually produced using
     // the indicated hash algorithm, but at least it might be.
     {
-        if(in->digest.t.size
-           != CryptHashGetDigestSize(in->inScheme.details.any.hashAlg))
+        if(in->digest.t.size != CryptoCommon_HashGetDigestSize(hashAlg))
             return TPM_RCS_SIZE + RC_Sign_digest;
     }
 
     // Command Output
     // Sign the hash. A TPM_RC_VALUE or TPM_RC_SCHEME
     // error may be returned at this point
-    result = CryptSign(signObject, &in->inScheme, &in->digest, &out->signature);
+    result = CryptoCommon_SignDigest(
+        signObject, &in->inScheme, &in->digest, NULL, &out->signature);
 
     return result;
 }

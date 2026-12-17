@@ -51,7 +51,7 @@ TPM2_Rewrap(Rewrap_In*  in,  // IN: input parameter list
         // Decrypt input secret data via asymmetric decryption.  A
         // TPM_RC_VALUE, TPM_RC_KEY or unmarshal errors may be returned at this
         // point
-        result = CryptSecretDecrypt(
+        result = CryptoCommon_SecretDecrypt(
             oldParent, NULL, DUPLICATE_STRING, &in->inSymSeed, &data);
         if(result != TPM_RC_SUCCESS)
             return TPM_RCS_VALUE + RC_Rewrap_inSymSeed;
@@ -66,8 +66,8 @@ TPM2_Rewrap(Rewrap_In*  in,  // IN: input parameter list
         if(result != TPM_RC_SUCCESS)
             return RcSafeAddToResult(result, RC_Rewrap_inDuplicate);
         // Copy unwrapped data to temporary variable, remove the integrity field
-        hashSize =
-            sizeof(UINT16) + CryptHashGetDigestSize(oldParent->publicArea.nameAlg);
+        hashSize = sizeof(UINT16)
+                   + CryptoCommon_HashGetDigestSize(oldParent->publicArea.nameAlg);
         privateBlob.t.size = in->inDuplicate.t.size - hashSize;
         pAssert_RC(privateBlob.t.size <= sizeof(privateBlob.t.buffer));
         MemoryCopy(privateBlob.t.buffer,
@@ -94,18 +94,19 @@ TPM2_Rewrap(Rewrap_In*  in,  // IN: input parameter list
         // TPM_RC_VALUE error may be returned at this point if RSA algorithm is
         // enabled in TPM
         out->outSymSeed.t.size = sizeof(out->outSymSeed.t.secret);
-        result =
-            CryptSecretEncrypt(newParent, DUPLICATE_STRING, &data, &out->outSymSeed);
+        result                 = CryptoCommon_SecretEncrypt(
+            newParent, DUPLICATE_STRING, &data, &out->outSymSeed);
         if(result != TPM_RC_SUCCESS)
             return result;
         // Copy temporary variable to output, reserve the space for integrity
-        hashSize =
-            sizeof(UINT16) + CryptHashGetDigestSize(newParent->publicArea.nameAlg);
+        hashSize = sizeof(UINT16)
+                   + CryptoCommon_HashGetDigestSize(newParent->publicArea.nameAlg);
         // Make sure that everything fits into the output buffer
         // Note: this is mostly only an issue if there was no outer wrapper on
         // 'inDuplicate'. It could be as large as a TPM2B_PRIVATE buffer. If we add
         // a digest for an outer wrapper, it won't fit anymore.
-        if((size_t)(privateBlob.t.size + hashSize) > sizeof(out->outDuplicate.t.buffer))
+        if((size_t)(privateBlob.t.size + hashSize)
+           > sizeof(out->outDuplicate.t.buffer))
             return TPM_RCS_VALUE + RC_Rewrap_inDuplicate;
         // Command output
         out->outDuplicate.t.size = privateBlob.t.size;
@@ -122,6 +123,8 @@ TPM2_Rewrap(Rewrap_In*  in,  // IN: input parameter list
                                                     FALSE,
                                                     out->outDuplicate.t.size,
                                                     out->outDuplicate.t.buffer);
+        // ProduceOuterWrap can enter failure mode, so check before returning.
+        VERIFY_NOT_FAILED();
     }
     else  // New parent is a null key so there is no seed
     {

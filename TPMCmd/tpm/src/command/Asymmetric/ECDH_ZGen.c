@@ -39,12 +39,10 @@ TPM2_ECDH_ZGen(ECDH_ZGen_In*  in,  // IN: input parameter list
         return TPM_RCS_SCHEME + RC_ECDH_ZGen_keyHandle;
     // Command Output
     // Compute Z. TPM_RC_ECC_POINT or TPM_RC_NO_RESULT may be returned here.
-    result = CryptEccPointMultiply(&out->outPoint.point,
-                                   eccKey->publicArea.parameters.eccDetail.curveID,
-                                   &in->inPoint.point,
-                                   &eccKey->sensitive.sensitive.ecc,
-                                   NULL,
-                                   NULL);
+    result = CryptoEcc_PointMultiply(&out->outPoint.point,
+                                     eccKey->publicArea.parameters.eccDetail.curveID,
+                                     &in->inPoint.point,
+                                     &eccKey->sensitive.sensitive.ecc);
     if(result != TPM_RC_SUCCESS)
         return RcSafeAddToResult(result, RC_ECDH_ZGen_inPoint);
     return result;

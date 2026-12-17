@@ -13,12 +13,14 @@
   * [Prerequisites](#prerequisites)
     * [Install CMake \& put it on your path](#install-cmake--put-it-on-your-path)
     * [Obtain the Crypto library of your choice](#obtain-the-crypto-library-of-your-choice)
+    * [Sync submodules](#sync-submodules)
   * [Selected Examples](#selected-examples)
     * [Visual Studio Code](#visual-studio-code)
       * [Select a kit (compiler)](#select-a-kit-compiler)
       * [Configure](#configure)
       * [Build](#build)
     * [32-bit Windows + OpenSSL using command-line cmake](#32-bit-windows--openssl-using-command-line-cmake)
+  * [Common Errors](#common-errors)
 
 ---
 
@@ -89,7 +91,6 @@ more documentation.
 ## Known Issues
 
 1. Does not search for external packages (e.g. OpenSSL).
-2. Build failure with wolf crypto libraries.
 
 ## Prerequisites
 
@@ -113,13 +114,23 @@ before configuring with CMake:
 Before configuring a build targeting 32-bit Windows:
 
 ```cmd
-scripts\getossl.cmd x86 path\to\downloaded\openssl-1.1.1n\openssl-1.1\x86
+scripts\getossl.cmd x86 path\to\downloaded\openssl\openssl-3\x86
 ```
 
 Before configuring a build targeting 64-bit Windows:
 
 ```cmd
-scripts\getossl.cmd x64 path\to\downloaded\openssl-1.1.1n\openssl-1.1\x64
+scripts\getossl.cmd x64 path\to\downloaded\openssl\openssl-3\x64
+```
+
+### Sync submodules
+
+This repository includes [googletest](https://github.com/google/googletest) as a
+submodule. If you didn't use `--recursive` when initially cloning this repo,
+you may need to initialize the submodules:
+
+```cmd
+git submodule update --init
 ```
 
 ## Selected Examples
@@ -142,7 +153,7 @@ Open the Command Palette (Ctrl + Shift + P) and search for `CMake: Configure`. T
 few seconds, and then output something like:
 
 ```text
-[cmake] -- Build files have been written to: `C:/Users/.../src/TPM-Internal/build`
+[cmake] -- Build files have been written to: `C:/Users/.../src/TPM/build`
 [visual-studio] Patch Windows SDK path from `C:\Program Files (x86)\Windows Kits\10\bin\x86` to
 `C:\Program Files (x86)\Windows Kits\10\bin\10.0.22000.0\x86` for
 `C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvarsall.bat`
@@ -167,9 +178,9 @@ minutes, and then output something like:
 [build]   TpmFail.c
 [build]   TpmSizeChecks.c
 [build]   Generating Code...
-[build]   Tpm_CoreLib.vcxproj -> C:\Users\...\src\TPM-Internal\build\tpm\src\Debug\Tpm_CoreLib.lib
+[build]   Tpm_CoreLib.vcxproj -> C:\Users\...\src\TPM\build\tpm\src\Debug\Tpm_CoreLib.lib
 [build]   TcpServer.c
-[build]   Simulator.vcxproj -> C:\Users\...\src\TPM-Internal\build\Simulator\Debug\Simulator.exe
+[build]   Simulator.vcxproj -> C:\Users\...\src\TPM\build\Simulator\Debug\Simulator.exe
 [build] Build finished with exit code 0
 ```
 
@@ -219,3 +230,21 @@ If everything went well, you should have a working Simulator.exe in:
 
 If everything went well, you should have a working Simulator binary in:
 `TPMCmd/DebugLinuxOpenSSL64/Simulator/Simulator`
+
+## Common Errors
+
+### Forgot to sync the submodules
+
+```
+CMake Error at tpm_tests/CMakeLists.txt:116 (add_subdirectory):
+  The source directory
+
+    /src/TPM/external/googletest
+
+  does not contain a CMakeLists.txt file.
+```
+
+This might be because CMake can't find googletest, because it is not there.
+
+See [Sync Submodules](#Sync-submodules) to ensure that googletest (and any
+other submodules) have been initialized and synced.

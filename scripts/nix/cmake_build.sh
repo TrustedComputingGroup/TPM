@@ -50,6 +50,7 @@ elif [ "$DO_TESTS" -eq 1 ]; then
     CMAKE_BUILD_SUBDIR="tpm_tests"
 fi
 
+mkdir -p "$LOG_ROOT"
 cmake --build "$BUILD_ROOT/$CMAKE_BUILD_SUBDIR" $CMAKE_OPTS $CMAKE_BUILD_OPTS 2>&1 | tee "$LOG_ROOT/build_$CMAKE_BUILD_SUBDIR.log"
 if [ "${PIPESTATUS[0]}" -ne 0 ]; then
     echo "build failed"

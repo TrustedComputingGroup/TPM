@@ -44,10 +44,10 @@ void HierarchyPreInstall_Init(void)
 #if (defined USE_PLATFORM_EPS) && (USE_PLATFORM_EPS != NO)
     _plat__GetEPS(gp.EPSeed.t.size, gp.EPSeed.t.buffer);
 #else
-    CryptRandomGenerate(gp.EPSeed.t.size, gp.EPSeed.t.buffer);
+    CryptoRand_Generate(gp.EPSeed.t.size, gp.EPSeed.t.buffer);
 #endif
-    CryptRandomGenerate(gp.SPSeed.t.size, gp.SPSeed.t.buffer);
-    CryptRandomGenerate(gp.PPSeed.t.size, gp.PPSeed.t.buffer);
+    CryptoRand_Generate(gp.SPSeed.t.size, gp.SPSeed.t.buffer);
+    CryptoRand_Generate(gp.PPSeed.t.size, gp.PPSeed.t.buffer);
 
     // Initialize owner, endorsement and lockout authorization
     gp.ownerAuth.t.size       = 0;
@@ -66,9 +66,9 @@ void HierarchyPreInstall_Init(void)
     gp.phProof.t.size = sizeof(gp.phProof.t.buffer);
     gp.shProof.t.size = sizeof(gp.shProof.t.buffer);
     gp.ehProof.t.size = sizeof(gp.ehProof.t.buffer);
-    CryptRandomGenerate(gp.phProof.t.size, gp.phProof.t.buffer);
-    CryptRandomGenerate(gp.shProof.t.size, gp.shProof.t.buffer);
-    CryptRandomGenerate(gp.ehProof.t.size, gp.ehProof.t.buffer);
+    CryptoRand_Generate(gp.phProof.t.size, gp.phProof.t.buffer);
+    CryptoRand_Generate(gp.shProof.t.size, gp.shProof.t.buffer);
+    CryptoRand_Generate(gp.ehProof.t.size, gp.ehProof.t.buffer);
 
     // Write hierarchy data to NV
     NV_SYNC_PERSISTENT(disableClear);
@@ -121,9 +121,9 @@ BOOL HierarchyStartup(STARTUP_TYPE type  // IN: start up type
     if((type != SU_RESTART) && (type != SU_RESUME))
     {
         gr.nullProof.t.size = sizeof(gr.nullProof.t.buffer);
-        CryptRandomGenerate(gr.nullProof.t.size, gr.nullProof.t.buffer);
+        CryptoRand_Generate(gr.nullProof.t.size, gr.nullProof.t.buffer);
         gr.nullSeed.t.size = sizeof(gr.nullSeed.t.buffer);
-        CryptRandomGenerate(gr.nullSeed.t.size, gr.nullSeed.t.buffer);
+        CryptoRand_Generate(gr.nullSeed.t.size, gr.nullSeed.t.buffer);
     }
 
     return TRUE;
@@ -311,15 +311,15 @@ static TPM_RC MixAdditionalSecret(const HIERARCHY_MODIFIER* modifier,           
     }
     else
     {
-        CryptKDFa(CONTEXT_INTEGRITY_HASH_ALG,
-                  base_secret,
-                  base_secret_label,
-                  &additional_secret.b,
-                  additional_secret_label,
-                  base_secret->size * 8,
-                  output_secret->buffer,
-                  NULL,
-                  FALSE);
+        CryptoKdf_KDFa(CONTEXT_INTEGRITY_HASH_ALG,
+                       base_secret,
+                       base_secret_label,
+                       &additional_secret.b,
+                       additional_secret_label,
+                       base_secret->size * 8,
+                       output_secret->buffer,
+                       NULL,
+                       FALSE);
     }
 
     MemorySet(additional_secret.b.buffer, 0, additional_secret.b.size);

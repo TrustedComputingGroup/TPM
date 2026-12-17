@@ -38,7 +38,12 @@ target_sources(TpmVendorCommands_Handlers PRIVATE
 )
 
 # create install and export information for downstream projects to use
-install_and_export_config_targets(${PROJECT_NAME})
+install_and_export_config_targets(${PROJECT_NAME}
+    DEPENDS
+        TpmConfiguration
+        Tpm_Public_Headers
+        Tpm_CoreLib
+)
 
 ##############################################################
 # BEGIN --- install the header files provided by this project.

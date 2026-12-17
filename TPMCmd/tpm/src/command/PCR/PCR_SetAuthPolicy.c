@@ -12,10 +12,14 @@
 //      TPM_RC_VALUE                PCR referenced by 'pcrNum' is not a member
 //                                  of a PCR policy group
 TPM_RC
-TPM2_PCR_SetAuthPolicy(PCR_SetAuthPolicy_In* in  // IN: input parameter list
-)
+TPM2_PCR_SetAuthPolicy(PCR_SetAuthPolicy_In* in,    // IN: input parameter list
+                       PCR_SetAuthPolicy_Out* out)  // OUT: Empty
 {
+#  if defined NUM_POLICY_PCR_GROUP && NUM_POLICY_PCR_GROUP > 0
     UINT32 groupIndex;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // The command needs NV update.  Check if NV is available.
     // A TPM_RC_NV_UNAVAILABLE or TPM_RC_NV_RATE error may be returned at
@@ -25,7 +29,7 @@ TPM2_PCR_SetAuthPolicy(PCR_SetAuthPolicy_In* in  // IN: input parameter list
     // Input Validation:
 
     // Check the authPolicy consistent with hash algorithm
-    if(in->authPolicy.t.size != CryptHashGetDigestSize(in->hashAlg))
+    if(in->authPolicy.t.size != CryptoCommon_HashGetDigestSize(in->hashAlg))
         return TPM_RCS_SIZE + RC_PCR_SetAuthPolicy_authPolicy;
 
     // If PCR does not belong to a policy group, return TPM_RC_VALUE
@@ -42,6 +46,11 @@ TPM2_PCR_SetAuthPolicy(PCR_SetAuthPolicy_In* in  // IN: input parameter list
     NV_SYNC_PERSISTENT(pcrPolicies);
 
     return TPM_RC_SUCCESS;
+#  else
+    NOT_REFERENCED(in);
+    NOT_REFERENCED(out);
+    return TPM_RCS_VALUE + RC_PCR_SetAuthPolicy_pcrNum;
+#  endif
 }
 
 #endif  // CC_PCR_SetAuthPolicy

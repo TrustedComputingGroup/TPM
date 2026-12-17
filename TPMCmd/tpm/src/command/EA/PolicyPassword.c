@@ -10,12 +10,15 @@
 // object
 */
 TPM_RC
-TPM2_PolicyPassword(PolicyPassword_In* in  // IN: input parameter list
-)
+TPM2_PolicyPassword(PolicyPassword_In* in,    // IN: input parameter list
+                    PolicyPassword_Out* out)  // OUT: Empty
 {
     SESSION*   session;
     TPM_CC     commandCode = TPM_CC_PolicyAuthValue;
     HASH_STATE hashState;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Internal Data Update
 
@@ -26,16 +29,16 @@ TPM2_PolicyPassword(PolicyPassword_In* in  // IN: input parameter list
     // Update policy hash
     // policyDigestnew = hash(policyDigestold || TPM_CC_PolicyAuthValue)
     //  Start hash
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     //  add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     //  complete the digest
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     //  Update isPasswordNeeded bit
     session->attributes.isPasswordNeeded  = SET;

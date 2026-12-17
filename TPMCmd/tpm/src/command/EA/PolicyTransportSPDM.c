@@ -11,8 +11,8 @@
 //      TPM_RC_HASH         hash algorithm in 'reqKeyName' or 'tpmKeyName' is not supported
 //      TPM_RC_SIZE         'reqKeyName' or 'tpmKeyName' is not the correct size for its hash algorithm
 TPM_RC
-TPM2_PolicyTransportSPDM(PolicyTransportSPDM_In* in  // IN: input parameter list
-)
+TPM2_PolicyTransportSPDM(PolicyTransportSPDM_In* in,    // IN: input parameter list
+                         PolicyTransportSPDM_Out* out)  // OUT: Empty
 {
     SESSION*     session;
     TPM_CC       commandCode = TPM_CC_PolicyTransportSPDM;
@@ -20,6 +20,9 @@ TPM2_PolicyTransportSPDM(PolicyTransportSPDM_In* in  // IN: input parameter list
     UINT16       digestSize;
     HASH_STATE   hashState;
     TPM2B_DIGEST scKeyNameHash;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -42,11 +45,11 @@ TPM2_PolicyTransportSPDM(PolicyTransportSPDM_In* in  // IN: input parameter list
         hashAlg = BYTE_ARRAY_TO_UINT16(in->reqKeyName.t.name);
 
         // 'reqKeyName' parameter must use a supported hash algorithm
-        if(!CryptHashIsValidAlg(hashAlg, FALSE))
+        if(!CryptoHash_IsValidAlg(hashAlg, FALSE))
             return TPM_RCS_HASH + RC_PolicyTransportSPDM_reqKeyName;
 
         // and its size must be consistent with the hash algorithm
-        digestSize = CryptHashGetDigestSize(hashAlg);
+        digestSize = CryptoCommon_HashGetDigestSize(hashAlg);
         if(digestSize != (in->reqKeyName.t.size - 2))
             return TPM_RCS_SIZE + RC_PolicyTransportSPDM_reqKeyName;
     }
@@ -62,11 +65,11 @@ TPM2_PolicyTransportSPDM(PolicyTransportSPDM_In* in  // IN: input parameter list
         hashAlg = BYTE_ARRAY_TO_UINT16(in->tpmKeyName.t.name);
 
         // 'tpmKeyName' parameter must use a supported hash algorithm
-        if(!CryptHashIsValidAlg(hashAlg, FALSE))
+        if(!CryptoHash_IsValidAlg(hashAlg, FALSE))
             return TPM_RCS_HASH + RC_PolicyTransportSPDM_tpmKeyName;
 
         // and its size must be consistent with the hash algorithm
-        digestSize = CryptHashGetDigestSize(hashAlg);
+        digestSize = CryptoCommon_HashGetDigestSize(hashAlg);
         if(digestSize != (in->tpmKeyName.t.size - 2))
             return TPM_RCS_SIZE + RC_PolicyTransportSPDM_tpmKeyName;
     }
@@ -77,22 +80,24 @@ TPM2_PolicyTransportSPDM(PolicyTransportSPDM_In* in  // IN: input parameter list
         // Compute secure channel key name hash
         // scKeyNameHash = hash(reqKeyName.size || reqKeyName.name || tpmKeyName.size || tpmKeyName.name)
         //  Start hash
-        scKeyNameHash.t.size = CryptHashStart(&hashState, session->authHashAlg);
+        scKeyNameHash.t.size = CryptoHash_HashStart(&hashState, session->authHashAlg);
 
         //  Add reqKeyName.size
-        CryptDigestUpdateInt(&hashState, sizeof(UINT16), in->reqKeyName.t.size);
+        CryptoCommon_DigestUpdateInt(
+            &hashState, sizeof(UINT16), in->reqKeyName.t.size);
 
         //  Add reqKeyName.name (absent if Empty Buffer)
-        CryptDigestUpdate2B(&hashState, &in->reqKeyName.b);
+        CryptoCommon_DigestUpdate2B(&hashState, &in->reqKeyName.b);
 
         //  Add tpmKeyName.size
-        CryptDigestUpdateInt(&hashState, sizeof(UINT16), in->tpmKeyName.t.size);
+        CryptoCommon_DigestUpdateInt(
+            &hashState, sizeof(UINT16), in->tpmKeyName.t.size);
 
         //  Add tpmKeyName.name (absent if Empty Buffer)
-        CryptDigestUpdate2B(&hashState, &in->tpmKeyName.b);
+        CryptoCommon_DigestUpdate2B(&hashState, &in->tpmKeyName.b);
 
         //  Complete digest
-        CryptHashEnd2B(&hashState, &scKeyNameHash.b);
+        CryptoCommon_HashEnd2B(&hashState, &scKeyNameHash.b);
 
         // Update scKeyNameHash in session context
         session->scKeyNameHash = scKeyNameHash;
@@ -106,19 +111,19 @@ TPM2_PolicyTransportSPDM(PolicyTransportSPDM_In* in  // IN: input parameter list
     // policyDigestnew = hash(policyDigestold || TPM_CC_PolicyTransportSPDM || scKeyNameHash)
     //  Start hash
     session->u2.policyDigest.t.size =
-        CryptHashStart(&hashState, session->authHashAlg);
+        CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  Add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     //  Add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     //  Add scKeyNameHash (absent if Empty Buffer)
-    CryptDigestUpdate2B(&hashState, &scKeyNameHash.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &scKeyNameHash.b);
 
     //  Complete the digest and get the results
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     // Update session context
     session->attributes.checkSecureChannel = SET;

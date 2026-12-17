@@ -79,19 +79,6 @@ LIB_EXPORT void _plat__ClockRateAdjust(_plat__ClockAdjustStep adjustment);
 
 //** From DebugHelpers.c
 
-#if CERTIFYX509_DEBUG
-
-//*** DebugFileInit()
-// This function opens the file used to hold the debug data.
-//  Return Type: int
-//   0        success
-//  != 0          error
-int DebugFileInit(void);
-
-//*** DebugDumpBuffer()
-void DebugDumpBuffer(int size, unsigned char* buf, const char* identifier);
-#endif  // CERTIFYX509_DEBUG
-
 //** From Entropy.c
 
 //*** _plat__GetEntropy()
@@ -345,8 +332,7 @@ typedef struct _spec_capability_value
 {
     uint32_t tpmSpecLevel;
     uint32_t tpmSpecVersion;
-    uint32_t tpmSpecYear;
-    uint32_t tpmSpecDayOfYear;
+    uint32_t tpmSpecErrata;
 
     uint32_t platformFamily;
     uint32_t platfromLevel;
@@ -412,6 +398,8 @@ LIB_EXPORT int _plat__GetTpmFirmwareSecret(
 
 #if ENABLE_TPM_DEBUG_PRINT
 
+LIB_EXPORT void   _plat_debug_set_quiet(int quiet);
+LIB_EXPORT int    _plat_debug_get_quiet(void);
 LIB_EXPORT void   _plat_debug_print(const char* str);
 LIB_EXPORT void   _plat_debug_print_buffer(const void* buf, const size_t size);
 LIB_EXPORT void   _plat_debug_print_int32(const char* name, uint32_t value);

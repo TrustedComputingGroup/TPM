@@ -21,7 +21,6 @@ These instructions are under development and subject to change.
 
 1. Does not search for packages (such as OpenSSL); OpenSSL must be installed as
    system (on Linux) or as described in [Windows Build](Build.Windows.md).
-2. Build failure with WOLF crypto libraries.
 
 ## Prerequisites
 
@@ -35,7 +34,7 @@ This is performed in an OS specific way, possibilities include:
 
 ### Obtain the OpenSSL library
 
-Follow the relevant [Build Instructions](../README.md#build-instructions) for your OS.
+Follow the relevant [Build Instructions](BuildIntro.md#build-instructions) for your OS.
 
 ### Install Powershell 7 and put it on your path
 
@@ -50,7 +49,16 @@ powershell and ignore the resulting warnings, or remove `tee` entirely.
 After configuring your environment, you can configure the Tpm Core Library, platform
 library, and simulator in a single CMake build system and build it.
 
-Run `scripts\cmake_onepass.cmd`
+Run either (depending on your OS):
+
+- `scripts\nix\cmake_onepass.sh`
+- `scripts\win\cmake_onepass.cmd`
+
+### Executable Location
+
+After building, the simulator executable can be found in the build output directory:
+* For CMake command-line builds (e.g., `out/build/Debug`): `TPMCmd/out/build/Debug/Simulator/Simulator` (or `Simulator.exe` on Windows).
+* For `cmake_onepass.cmd` builds: `build\solo\Debug_Ossl_Win32\install\combined\bin\Simulator.exe` (exact path depends on configuration).
 
 ## Alternative Approach
 

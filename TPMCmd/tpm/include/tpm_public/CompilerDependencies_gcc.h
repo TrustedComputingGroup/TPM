@@ -9,18 +9,6 @@
 #  error CompilerDependencies_gcc.h included for wrong compiler
 #endif
 
-// silence specific GCC errors
-#pragma GCC diagnostic push
-// don't warn on unused local typedefs, they are used as a
-// cross-compiler static_assert
-#pragma GCC diagnostic ignored "-Wunused-local-typedefs"
-
-// This is needed when compiling against OpenSSL 3.0, as the Ossl bindings use:
-//  - EC_POINT_set_affine_coordinates_GFp / EC_POINTs_mul
-//  - AES_set_encrypt_key / AES_encrypt
-//  - Camellia_set_key / Camellia_encrypt
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-
 #undef _MSC_VER
 #undef WIN32
 
@@ -40,10 +28,10 @@
 
 #define TPM_INLINE inline __attribute__((always_inline))
 
-#ifdef __cplusplus
-// c++ needed for google test
-#  define TPM_STATIC_ASSERT(e) static_assert(e, "static assert")
-#else
-#  define TPM_STATIC_ASSERT(e) _Static_assert(e, "static assert")
-#endif
-#endif  // _COMPILER_DEPENDENCIES_H_
+#define PACKED_ENUM_BEGIN enum __attribute__((__packed__))
+#define PACKED_ENUM_END
+
+#define PACKED_STRUCT_BEGIN struct __attribute__((__packed__))
+#define PACKED_STRUCT_END
+
+#endif  // _COMPILER_DEPENDENCIES_GCC_H_

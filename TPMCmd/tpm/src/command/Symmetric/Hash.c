@@ -17,11 +17,11 @@ TPM2_Hash(Hash_In*  in,  // IN: input parameter list
 
     // Output hash
     // Start hash stack
-    out->outHash.t.size = CryptHashStart(&hashState, in->hashAlg);
+    out->outHash.t.size = CryptoHash_HashStart(&hashState, in->hashAlg);
     // Adding hash data
-    CryptDigestUpdate2B(&hashState, &in->data.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &in->data.b);
     // Complete hash
-    CryptHashEnd2B(&hashState, &out->outHash.b);
+    CryptoCommon_HashEnd2B(&hashState, &out->outHash.b);
 
     // Output ticket
     out->validation.tag       = TPM_ST_HASHCHECK;
@@ -33,8 +33,8 @@ TPM2_Hash(Hash_In*  in,  // IN: input parameter list
         out->validation.hierarchy     = TPM_RH_NULL;
         out->validation.digest.t.size = 0;
     }
-    else if(
-        in->data.t.size >= sizeof(TPM_GENERATED_VALUE) && !TicketIsSafe(&in->data.b))
+    else if(in->data.t.size >= sizeof(TPM_GENERATED_VALUE)
+            && !CryptoCommon_TicketIsSafe(&in->data.b))
     {
         // Ticket is not safe
         out->validation.hierarchy     = TPM_RH_NULL;
@@ -44,7 +44,7 @@ TPM2_Hash(Hash_In*  in,  // IN: input parameter list
     {
         TPM_RC result;
         // Compute ticket
-        result = TicketComputeHashCheck(
+        result = CryptoCommon_TicketComputeHashCheck(
             in->hierarchy, in->hashAlg, &out->outHash, &out->validation);
         if(result != TPM_RC_SUCCESS)
             return result;

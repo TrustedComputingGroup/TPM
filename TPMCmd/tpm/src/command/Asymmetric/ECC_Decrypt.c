@@ -1,8 +1,10 @@
 #include "Tpm.h"
 #include "ECC_Decrypt_fp.h"
-#include "CryptEccCrypt_fp.h"
 
 #if CC_ECC_Decrypt  // Conditional expansion of this file
+
+// The ECC crypto backend must support SM2 encryption.
+MUST_BE_1(ECC_SM2_ENCRYPTION_SUPPORTED);
 
 //  Return Type: TPM_RC
 //      TPM_RC_ATTRIBUTES        key referenced by 'keyHandle' is restricted
@@ -26,10 +28,10 @@ TPM2_ECC_Decrypt(ECC_Decrypt_In*  in,  // IN: input parameter list
        || !IS_ATTRIBUTE(key->publicArea.objectAttributes, TPMA_OBJECT, decrypt))
         return TPM_RCS_ATTRIBUTES + RC_ECC_Decrypt_keyHandle;
     // Have to have a scheme selected
-    if(!CryptEccSelectScheme(key, &in->inScheme))
+    if(!CryptoCommon_EccSelectScheme(key, &in->inScheme))
         return TPM_RCS_SCHEME + RC_ECC_Decrypt_inScheme;
     //  Command Output
-    return CryptEccDecrypt(
+    return CryptoEcc_Decrypt(
         key, &in->inScheme, &out->plainText, &in->C1.point, &in->C2, &in->C3);
 }
 

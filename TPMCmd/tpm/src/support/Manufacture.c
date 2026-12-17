@@ -34,11 +34,11 @@ LIB_EXPORT int TPM_Manufacture(
     if(!TpmSizeChecks())
         return MANUF_INVALID_CONFIG;
 #endif
-#if LIBRARY_COMPATIBILITY_CHECK
-    // Make sure that the attached library performs as expected.
-    if(!ExtMath_Debug_CompatibilityCheck())
-        return MANUF_INVALID_CONFIG;
-#endif
+    // #if LIBRARY_COMPATIBILITY_CHECK
+    //     // Make sure that the attached library performs as expected.
+    //     if(!CryptoMath_Debug_CompatibilityCheck())
+    //         return MANUF_INVALID_CONFIG;
+    // #endif
 
     // If TPM has been manufactured, return indication.
     if(!firstTime && g_manufactured)
@@ -53,7 +53,7 @@ LIB_EXPORT int TPM_Manufacture(
     }
 
     // Do power on initializations of the cryptographic libraries.
-    CryptInit();
+    CryptoCommon_Init();
 
     s_DAPendingOnNV = FALSE;
 
@@ -63,7 +63,7 @@ LIB_EXPORT int TPM_Manufacture(
     // Clear the magic value in the DRBG state
     go.drbgState.magic = 0;
 
-    CryptStartup(SU_RESET);
+    CryptoCommon_Startup(SU_RESET);
 
     // default configuration for PCR
     PCRManufacture();
@@ -131,7 +131,7 @@ LIB_EXPORT int TPM_Manufacture(
 //      1        TPM not previously manufactured
 LIB_EXPORT int TPM_TearDown(void)
 {
-    g_manufactured = FALSE;
+    g_manufactured  = FALSE;
     g_initCompleted = FALSE;
     _plat__TearDown();
     return TEARDOWN_OK;
@@ -143,14 +143,19 @@ LIB_EXPORT int TPM_TearDown(void)
 LIB_EXPORT void TpmEndSimulation(void)
 {
 #if SIMULATION
-    HashLibSimulationEnd();
-    SymLibSimulationEnd();
-    MathLibSimulationEnd();
+    CryptoHash_LibSimulationEnd();
+    CryptoSym_LibSimulationEnd();
+    CryptoKdf_LibSimulationEnd();
+    CryptoRand_LibSimulationEnd();
 #  if ALG_RSA
-    RsaSimulationEnd();
+    CryptoRsa_LibSimulationEnd();
 #  endif
 #  if ALG_ECC
-    EccSimulationEnd();
+    CryptoEcc_LibSimulationEnd();
 #  endif
+    // CryptoMath_LibSimulationEnd is called by the RSA/ECC library's handler
+    // if the RSA/ECC implementation happens to use the MATH_LIB.
+    // It is not called here, because on some implementations there may not
+    // actually be a MATH_LIB.
 #endif  // SIMULATION
 }

@@ -17,6 +17,82 @@
 //                              TPM
 //      TPM_RC_SIGNATURE        the signature is not genuine
 //      TPM_RC_SIZE             input cpHash has wrong size
+
+#  if ALG_MLDSA
+//*** PolicySignedMldsaUpdate()
+// Adds one 'toBeSigned' qualifier to a verification sequence. The ML-DSA
+// sequence interface consumes a TPM2B_MAX_BUFFER, so each qualifier is staged
+// on its own rather than concatenated with the others first.
+static TPM_RC PolicySignedMldsaUpdate(
+    CRYPTO_MLDSA_VERIFY_SEQUENCE_STATE* sequence,  // IN/OUT: sequence to update
+    const TPM2B*                        part       // IN: the qualifier to add
+)
+{
+    TPM2B_MAX_BUFFER chunk;
+    //
+    MemoryCopy2B(&chunk.b, part, sizeof(chunk.t.buffer));
+    return CryptoMldsa_VerifySequenceUpdate(sequence, &chunk.b);
+}
+
+//*** PolicySignedValidateMldsaMessage()
+// A pure ML-DSA key signs a message rather than a digest of one, so 'toBeSigned'
+// is verified as the raw concatenation instead of an aHash over it. The
+// signature context is empty because TPM2_PolicySigned() defines none.
+//
+// This handles ML-DSA only. Other message-signing schemes need their own
+// arm here, or a scheme-agnostic sequenced verification helper.
+//  Return Type: TPM_RC
+//      TPM_RC_SCHEME           'auth' is not an ML-DSA signature
+//      TPM_RC_SIGNATURE        the signature is not genuine
+static TPM_RC PolicySignedValidateMldsaMessage(
+    PolicySigned_In* in,         // IN: input parameter list
+    OBJECT*          authObject  // IN: the ML-DSA key that signed 'auth'
+)
+{
+    TPM2B_MAX_BUFFER                   expiration;
+    CRYPTO_MLDSA_VERIFY_SEQUENCE_STATE sequence;
+    TPM_RC                             result;
+    //
+    // An ML-DSA key can only have produced an ML-DSA signature.
+    if(in->auth.sigAlg != TPM_ALG_MLDSA)
+        return TPM_RC_SCHEME;
+
+    expiration.t.size = sizeof(UINT32);
+    UINT32_TO_BYTE_ARRAY(in->expiration, expiration.t.buffer);
+
+    sequence = CryptoMldsa_VerifySequenceInit();
+    result   = CryptoMldsa_VerifySequenceStart(
+        authObject->publicArea.parameters.mldsaDetail.parameterSet,
+        &authObject->publicArea.unique.mldsa,
+        NULL,
+        &sequence);
+
+    // toBeSigned := nonceTPM || expiration || cpHashA || policyRef. These are the
+    // same octets that TPM2_PolicySigned() hashes into 'authHash' when the key
+    // signs a digest; an ML-DSA key signs them directly. Part 3 clause 23.3.1
+    // takes each qualifier's TPM2B buffer without its size field, which is what
+    // updating from '.b' does.
+    if(result == TPM_RC_SUCCESS)
+        result = PolicySignedMldsaUpdate(&sequence, &in->nonceTPM.b);
+    if(result == TPM_RC_SUCCESS)
+        result = CryptoMldsa_VerifySequenceUpdate(&sequence, &expiration.b);
+    if(result == TPM_RC_SUCCESS)
+        result = PolicySignedMldsaUpdate(&sequence, &in->cpHashA.b);
+    if(result == TPM_RC_SUCCESS)
+        result = PolicySignedMldsaUpdate(&sequence, &in->policyRef.b);
+
+    if(result == TPM_RC_SUCCESS)
+        result = CryptoMldsa_VerifySequenceComplete(
+            authObject->publicArea.parameters.mldsaDetail.parameterSet,
+            &authObject->publicArea.unique.mldsa,
+            &sequence,
+            &in->auth.signature.mldsa);
+    CryptoMldsa_VerifySequenceFree(&sequence);
+
+    return result;
+}
+#  endif  // ALG_MLDSA
+
 TPM_RC
 TPM2_PolicySigned(PolicySigned_In*  in,  // IN: input parameter list
                   PolicySigned_Out* out  // OUT: output parameter list
@@ -47,8 +123,23 @@ TPM2_PolicySigned(PolicySigned_In*  in,  // IN: input parameter list
                                        RC_PolicySigned_expiration);
         if(result != TPM_RC_SUCCESS)
             return result;
-        // Re-compute the digest being signed
-        /*(See part 3 specification)
+
+#  if ALG_MLDSA
+        // A pure ML-DSA key signs the message, not a digest of it, so it takes a
+        // different verification path. HandleToObject() either returns a loaded
+        // object or asserts, so the result needs no check.
+        if(HandleToObject(in->authObject)->publicArea.type == TPM_ALG_MLDSA)
+        {
+            result =
+                PolicySignedValidateMldsaMessage(in, HandleToObject(in->authObject));
+            if(result != TPM_RC_SUCCESS)
+                return RcSafeAddToResult(result, RC_PolicySigned_auth);
+        }
+        else
+#  endif  // ALG_MLDSA
+        {
+            // Re-compute the digest being signed
+            /*(See part 3 specification)
         // The digest is computed as:
         //     aHash := hash ( nonceTPM | expiration | cpHashA | policyRef)
         //  where:
@@ -66,34 +157,39 @@ TPM2_PolicySigned(PolicySigned_In*  in,  // IN: input parameter list
         //      policyRef   hash of an opaque value determined by the authorizing
         //                  object.  Set to the NULLdigest if no hash is present.
         */
-        // Start hash
-        authHash.t.size = CryptHashStart(&hashState, CryptGetSignHashAlg(&in->auth));
-        // If there is no digest size, then we don't have a verification function
-        // for this algorithm (e.g. TPM_ALG_ECDAA) so indicate that it is a
-        // bad scheme.
-        if(authHash.t.size == 0)
-            return TPM_RCS_SCHEME + RC_PolicySigned_auth;
+            // Start hash
+            authHash.t.size = CryptoHash_HashStart(
+                &hashState, CryptoCommon_GetSignHashAlg(&in->auth));
+            // If there is no digest size, then we don't have a verification function
+            // for this algorithm (e.g. TPM_ALG_ECDAA) so indicate that it is a
+            // bad scheme.
+            if(authHash.t.size == 0)
+                return TPM_RCS_SCHEME + RC_PolicySigned_auth;
 
-        //  nonceTPM
-        CryptDigestUpdate2B(&hashState, &in->nonceTPM.b);
+            //  nonceTPM
+            CryptoCommon_DigestUpdate2B(&hashState, &in->nonceTPM.b);
 
-        //  expiration
-        CryptDigestUpdateInt(&hashState, sizeof(UINT32), in->expiration);
+            //  expiration
+            CryptoCommon_DigestUpdateInt(&hashState, sizeof(UINT32), in->expiration);
 
-        //  cpHashA
-        CryptDigestUpdate2B(&hashState, &in->cpHashA.b);
+            //  cpHashA
+            CryptoCommon_DigestUpdate2B(&hashState, &in->cpHashA.b);
 
-        //  policyRef
-        CryptDigestUpdate2B(&hashState, &in->policyRef.b);
+            //  policyRef
+            CryptoCommon_DigestUpdate2B(&hashState, &in->policyRef.b);
 
-        //  Complete digest
-        CryptHashEnd2B(&hashState, &authHash.b);
+            //  Complete digest
+            CryptoCommon_HashEnd2B(&hashState, &authHash.b);
 
-        // Validate Signature.  A TPM_RC_SCHEME, TPM_RC_HANDLE or TPM_RC_SIGNATURE
-        // error may be returned at this point
-        result = CryptValidateSignature(in->authObject, &authHash, &in->auth);
-        if(result != TPM_RC_SUCCESS)
-            return RcSafeAddToResult(result, RC_PolicySigned_auth);
+            // Validate Signature.  A TPM_RC_SCHEME, TPM_RC_HANDLE or
+            // TPM_RC_SIGNATURE error may be returned at this point
+            // 185TODO: We need to replace this with a new sequenced signing helper so that the
+            // reference code works even if external mu is not supported.
+            result = CryptoCommon_ValidateDigestSignature(
+                in->authObject, NULL, &authHash, &in->auth);
+            if(result != TPM_RC_SUCCESS)
+                return RcSafeAddToResult(result, RC_PolicySigned_auth);
+        }
     }
     // Internal Data Update
     // Update policy with input policyRef and name of authorization key
@@ -121,14 +217,14 @@ TPM2_PolicySigned(PolicySigned_In*  in,  // IN: input parameter list
         // Compute policy ticket
         authTimeout &= ~EXPIRATION_BIT;
 
-        result = TicketComputeAuth(TPM_ST_AUTH_SIGNED,
-                                   EntityGetHierarchy(in->authObject),
-                                   authTimeout,
-                                   expiresOnReset,
-                                   &in->cpHashA,
-                                   &in->policyRef,
-                                   &entityName,
-                                   &out->policyTicket);
+        result = CryptoCommon_TicketComputeAuth(TPM_ST_AUTH_SIGNED,
+                                                EntityGetHierarchy(in->authObject),
+                                                authTimeout,
+                                                expiresOnReset,
+                                                &in->cpHashA,
+                                                &in->policyRef,
+                                                &entityName,
+                                                &out->policyTicket);
         if(result != TPM_RC_SUCCESS)
             return result;
 

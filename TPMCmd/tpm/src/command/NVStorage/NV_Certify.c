@@ -34,9 +34,10 @@ TPM2_NV_Certify(NV_Certify_In*  in,  // IN: input parameter list
     TPMS_ATTEST certifyInfo;
     OBJECT*     signObject = HandleToObject(in->signHandle);
     // Input Validation
-    if(!IsSigningObject(signObject))
+    // This command tolerates NULL signObject, returning a NULL signature below.
+    if(signObject != NULL && !IsSigningObject(signObject))
         return TPM_RCS_KEY + RC_NV_Certify_signHandle;
-    if(!CryptSelectSignScheme(signObject, &in->inScheme))
+    if(!SelectAttestSignScheme(signObject, &in->inScheme))
         return TPM_RCS_SCHEME + RC_NV_Certify_inScheme;
 
     // Common access checks, NvWriteAccessCheck() may return TPM_RC_NV_AUTHORIZATION
@@ -89,16 +90,27 @@ TPM2_NV_Certify(NV_Certify_In*  in,  // IN: input parameter list
     }
     else
     {
-        HASH_STATE hashState;
+        TPMI_ALG_HASH hashAlg;
+        HASH_STATE    hashState;
+
+        // A scheme with no hash of its own, such as pure ML-DSA, digests the
+        // Index with the signing key's Name algorithm (errata 1, section 2.7).
+        hashAlg = AttestHashAlg(signObject, &in->inScheme);
+
+        if(hashAlg == TPM_ALG_NULL)
+        {
+            return TPM_RCS_SCHEME + RC_NV_Certify_inScheme;
+        }
+
         // This is to sign a digest of the data
         certifyInfo.type = TPM_ST_ATTEST_NV_DIGEST;
         // Initialize the hash before calling the function to add the Index data to
         // the hash.
         certifyInfo.attested.nvDigest.nvDigest.t.size =
-            CryptHashStart(&hashState, in->inScheme.details.any.hashAlg);
+            CryptoHash_HashStart(&hashState, hashAlg);
         NvHashIndexData(
             &hashState, nvIndex, locator, 0, nvIndex->publicArea.dataSize);
-        CryptHashEnd2B(&hashState, &certifyInfo.attested.nvDigest.nvDigest.b);
+        CryptoCommon_HashEnd2B(&hashState, &certifyInfo.attested.nvDigest.nvDigest.b);
     }
     // Sign attestation structure.  A NULL signature will be returned if
     // signObject is NULL.

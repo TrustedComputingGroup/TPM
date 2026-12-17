@@ -7,26 +7,25 @@
 // Reset current PPS value
 */
 TPM_RC
-TPM2_ChangePPS(ChangePPS_In* in  // IN: input parameter list
-)
+TPM2_ChangePPS(ChangePPS_In* in,    // IN: input parameter list
+               ChangePPS_Out* out)  // OUT: Empty
 {
-    UINT32 i;
-
     // Check if NV is available.  A TPM_RC_NV_UNAVAILABLE or TPM_RC_NV_RATE
     // error may be returned at this point
     RETURN_IF_NV_IS_NOT_AVAILABLE;
 
-    // Input parameter is not reference in command action
+    // Neither parameter is referenced in command action
     NOT_REFERENCED(in);
+    NOT_REFERENCED(out);
 
     // Internal Data Update
 
     // Reset platform hierarchy seed from RNG
-    CryptRandomGenerate(sizeof(gp.PPSeed.t.buffer), gp.PPSeed.t.buffer);
+    CryptoRand_Generate(sizeof(gp.PPSeed.t.buffer), gp.PPSeed.t.buffer);
 
     // Create a new phProof value from RNG to prevent the saved platform
     // hierarchy contexts being loaded
-    CryptRandomGenerate(sizeof(gp.phProof.t.buffer), gp.phProof.t.buffer);
+    CryptoRand_Generate(sizeof(gp.phProof.t.buffer), gp.phProof.t.buffer);
 
     // Set platform authPolicy to null
     gc.platformAlg           = TPM_ALG_NULL;
@@ -44,7 +43,7 @@ TPM2_ChangePPS(ChangePPS_In* in  // IN: input parameter list
 
     // Re-initialize PCR policies
 #  if defined NUM_POLICY_PCR_GROUP && NUM_POLICY_PCR_GROUP > 0
-    for(i = 0; i < NUM_POLICY_PCR_GROUP; i++)
+    for(UINT32 i = 0; i < NUM_POLICY_PCR_GROUP; i++)
     {
         gp.pcrPolicies.hashAlg[i]       = TPM_ALG_NULL;
         gp.pcrPolicies.policy[i].t.size = 0;

@@ -59,13 +59,13 @@ TPM2_HMAC(HMAC_In*  in,  // IN: input parameter list
     // Command Output
 
     // Start HMAC stack
-    out->outHMAC.t.size = CryptHmacStart2B(
+    out->outHMAC.t.size = CryptoCommon_HmacStart2B(
         &hmacState, hashAlg, &hmacObject->sensitive.sensitive.bits.b);
     // Adding HMAC data
-    CryptDigestUpdate2B(&hmacState.hashState, &in->buffer.b);
+    CryptoCommon_DigestUpdate2B(&hmacState.hashState, &in->buffer.b);
 
     // Complete HMAC
-    CryptHmacEnd2B(&hmacState, &out->outHMAC.b);
+    CryptoCommon_HmacEnd2B(&hmacState, &out->outHMAC.b);
 
     return TPM_RC_SUCCESS;
 }

@@ -1,0 +1,16 @@
+{
+	"folders": [
+		{
+			"path": "."
+		}
+    ],
+    "settings": {
+        "cmake.sourceDirectory": "${workspaceFolder}/TPMCmd"
+    },
+    "extensions": {
+        "recommendations": [
+            "ms-vscode.cpptools-extension-pack",
+            "ms-vscode.cmake-tools"
+        ]
+    }
+}

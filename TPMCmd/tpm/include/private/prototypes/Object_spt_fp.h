@@ -173,14 +173,15 @@ UnwrapOuter(OBJECT* protector,   // IN: The object that provides
 //  b) applies encryption to the sensitive area; and
 //  c) applies outer integrity computation.
 TPM_RC SensitiveToPrivate(
-    TPMT_SENSITIVE* sensitive,  // IN: sensitive structure
-    TPM2B_NAME*     name,       // IN: the name of the object
-    OBJECT*         parent,     // IN: The parent object
-    TPM_ALG_ID      nameAlg,    // IN: hash algorithm in public area.  This
-                                //     parameter is used when parentHandle is
-                                //     NULL, in which case the object is
-                                //     temporary.
-    TPM2B_PRIVATE* outPrivate   // OUT: output private structure
+    TPMT_PUBLIC*    publicArea,  // IN: the public area
+    TPMT_SENSITIVE* sensitive,   // IN: sensitive structure
+    TPM2B_NAME*     name,        // IN: the name of the object
+    OBJECT*         parent,      // IN: The parent object
+    TPM_ALG_ID      nameAlg,     // IN: hash algorithm in public area.  This
+                                 //     parameter is used when parentHandle is
+                                 //     NULL, in which case the object is
+                                 //     temporary.
+    TPM2B_PRIVATE* outPrivate    // OUT: output private structure
 );
 
 //*** PrivateToSensitive()
@@ -219,6 +220,7 @@ PrivateToSensitive(TPM2B*     inPrivate,  // IN: input private structure
 //  b) applies inner wrap to the sensitive area if required; and
 //  c) applies outer wrap if required.
 TPM_RC SensitiveToDuplicate(
+    TPMT_PUBLIC*    publicArea,   // IN: the public area
     TPMT_SENSITIVE* sensitive,    // IN: sensitive structure
     TPM2B*          name,         // IN: the name of the object
     OBJECT*         parent,       // IN: The new parent object

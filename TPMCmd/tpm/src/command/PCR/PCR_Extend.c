@@ -10,10 +10,13 @@
 //      TPM_RC_LOCALITY             current command locality is not allowed to
 //                                  extend the PCR referenced by 'pcrHandle'
 TPM_RC
-TPM2_PCR_Extend(PCR_Extend_In* in  // IN: input parameter list
-)
+TPM2_PCR_Extend(PCR_Extend_In* in,    // IN: input parameter list
+                PCR_Extend_Out* out)  // OUT: Empty
 {
     UINT32 i;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -45,7 +48,7 @@ TPM2_PCR_Extend(PCR_Extend_In* in  // IN: input parameter list
     {
         PCRExtend(in->pcrHandle,
                   in->digests.digests[i].hashAlg,
-                  CryptHashGetDigestSize(in->digests.digests[i].hashAlg),
+                  CryptoCommon_HashGetDigestSize(in->digests.digests[i].hashAlg),
                   (BYTE*)&in->digests.digests[i].digest);
     }
 

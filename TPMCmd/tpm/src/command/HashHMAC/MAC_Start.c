@@ -31,7 +31,7 @@ TPM2_MAC_Start(MAC_Start_In*  in,  // IN: input parameter list
     pAssert_RC(publicArea != NULL);
 
     // Make sure that the key can do what is required
-    result = CryptSelectMac(publicArea, &in->inScheme);
+    result = CryptoCommon_SelectMac(publicArea, &in->inScheme);
     // If the key is not able to do a MAC, indicate that the handle selects an
     // object that can't do a MAC
     if(result == TPM_RCS_TYPE)

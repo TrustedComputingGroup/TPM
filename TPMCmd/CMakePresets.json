@@ -1,0 +1,165 @@
+{
+    "version": 10,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 26,
+        "patch": 4
+    },
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/../build/${presetName}",
+            "$comment": [
+                "Base settings inherited by all other presets.",
+                "Variables set here will be visible in CMake",
+                "BUILD_GMOCK: Google Test configuration",
+                "Tpm_BuildOption_LibOnly Tpm.Reference configuration",
+                "user_TpmConfiguration_Dir: fill-me-in"
+            ],
+            "cacheVariables": {
+                "CMAKE_MODULE_PATH": "${sourceDir}/tpm/cmake",
+                "CMAKE_VERBOSE_MAKEFILE": "ON",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "BUILD_GMOCK": "ON",
+                "INSTALL_GTEST": "ON",
+                "Tpm_BuildOption_LibOnly": "NO",
+                "user_cryptoLib_Dir": "${sourceDir}/libs/tpm_cryptolibs"
+            },
+            "warnings": {
+                "unusedCli": false
+            }
+        },
+        {
+            "name": "debug",
+            "hidden": true,
+            "displayName": "Debug build configuration",
+            "description": "Configure binaries with debug info.",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "release",
+            "hidden": true,
+            "displayName": "Release build configuration",
+            "description": "Configure optimized binaries with no debug info.",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        },
+        {
+            "name": "LTO",
+            "hidden": true,
+            "displayName": "Link Time Optimization",
+            "description": "Enable Link Time Optimization.",
+            "cacheVariables": {
+                "$comment": "Enable link-time optimization",
+                "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON"
+            }
+        },
+        {
+            "name": "openssl_tpm_crypto",
+            "hidden": true,
+            "displayName": "Openssl+TPM",
+            "description": "Select the OpenSSL TPM Crypto layer.",
+            "cacheVariables": {
+                "cryptoLibOptions_Symmetric": "Ossl",
+                "cryptoLib_Symmetric": "Ossl",
+                "cryptoLibOptions_Hash": "Ossl",
+                "cryptoLib_Hash": "Ossl",
+                "cryptoLibOptions_RSA": "RsaRef",
+                "cryptoLib_RSA": "RsaRef",
+                "cryptoLibOptions_ECC": "EccRef",
+                "cryptoLib_ECC": "EccRef",
+                "cryptoLibOptions_MLKEM": "Ossl",
+                "cryptoLib_MLKEM": "Ossl",
+                "cryptoLibOptions_MLDSA": "Ossl",
+                "cryptoLib_MLDSA": "Ossl"
+            }
+        },
+        {
+            "name": "enable_symcrypt",
+            "hidden": true,
+            "displayName": "Enable SymCrypt",
+            "description": "Configure SymCrypt include and library paths.",
+            "cacheVariables": {
+                "SYMCRYPT_INCLUDE_DIR": "$env{SYMCRYPT_INCLUDE_DIR}",
+                "SYMCRYPT_LIB_DIR": "$env{SYMCRYPT_LIB_DIR}"
+            }
+        },
+        {
+            "name": "symcrypt_tpm_crypto",
+            "hidden": true,
+            "inherits": ["enable_symcrypt"],
+            "displayName": "SymCrypt+TPM",
+            "description": "Select the SymCrypt TPM crypto provider.",
+            "cacheVariables": {
+                "cryptoLibOptions_Symmetric": "SymCrypt",
+                "cryptoLib_Symmetric": "SymCrypt",
+                "cryptoLibOptions_Hash": "SymCrypt",
+                "cryptoLib_Hash": "SymCrypt",
+                "cryptoLibOptions_RSA": "SymCrypt",
+                "cryptoLib_RSA": "SymCrypt",
+                "cryptoLibOptions_ECC": "SymCrypt",
+                "cryptoLib_ECC": "SymCrypt",
+                "cryptoLibOptions_MLKEM": "SymCrypt",
+                "cryptoLib_MLKEM": "SymCrypt",
+                "cryptoLibOptions_MLDSA": "SymCrypt",
+                "cryptoLib_MLDSA": "SymCrypt"
+            }
+        },
+        {
+            "name": "Native-ossl-debug",
+            "hidden": false,
+            "inherits": [
+                "base",
+                "debug",
+                "openssl_tpm_crypto"
+            ],
+            "displayName": "Native-ossl-debug",
+            "description": "Configure debug simulator and unit tests to run on the local machine with the most basic configuration to verify the source code.",
+            "cacheVariables": {
+                "BUILD_TESTING": "ON"
+            }
+        },
+        {
+            "name": "Native-symcrypt-debug",
+            "hidden": false,
+            "inherits": ["symcrypt_tpm_crypto", "base", "debug"],
+            "displayName": "Native-symcrypt-debug",
+            "description": "Configure debug simulator and unit tests with SymCrypt crypto.",
+            "cacheVariables": {
+                "BUILD_TESTING": "ON"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "default",
+            "configurePreset": "base",
+            "hidden": false,
+            "$comment": [
+                "ninja option meaning build and don't stop on failure",
+                "-k N     keep going until N jobs fail (0 means infinity) [default=1]"
+            ],
+            "nativeToolOptions": [
+                "-k",
+                "0"
+            ]
+        },
+        {
+            "name": "single_threaded",
+            "configurePreset": "base",
+            "hidden": false,
+            "$comment": "build single-threaded and stop at first error. useful for debugging builds",
+            "nativeToolOptions": [
+                "-k",
+                "1",
+                "-j",
+                "1"
+            ]
+        }
+    ]
+}

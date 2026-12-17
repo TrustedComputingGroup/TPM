@@ -24,7 +24,7 @@ describes the internal implementation of `TpmBigNum`.
 
 In particular, `TpmBigNum` consumes and requires a helper asymmetric math
 library to provide complex big-number math operations.  The reference code
-currently supports wolfssl and OpenSSL libraries as sub-providers of large
+currently supports the OpenSSL library as a sub-provider of large
 number crypto operations.
 
 ## Design
@@ -36,7 +36,7 @@ interface, and some of the (constant and linear time) `bigNum` math operations.
 More complex operations such as exponentiation, division, multiplication, and
 modular operations are provided by the sub-library.  All sub-libraries must use
 the same `bigNum` format for the underlying memory and satisfy the
-`BnSupport_interface.h` interface. The historical strategy is to provide wrapper
+`TpmBigNum/BnSupport_Interface.h` interface. The historical strategy is to provide wrapper
 functions that convert in and out of the library-native format into the bigNum
 library format automatically.  If a library wishes to avoid the overhead of
 these conversions then they can target the entire MATH_LIB interface instead.

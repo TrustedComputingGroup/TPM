@@ -15,8 +15,8 @@
 //      TPM_RC_RANGE            'offset' + 'size' exceed size of TPMS_TIME_INFO
 //                              structure
 TPM_RC
-TPM2_PolicyCounterTimer(PolicyCounterTimer_In* in  // IN: input parameter list
-)
+TPM2_PolicyCounterTimer(PolicyCounterTimer_In* in,    // IN: input parameter list
+                        PolicyCounterTimer_Out* out)  // OUT: Empty
 {
     SESSION*     session;
     TIME_INFO    infoData;  // data buffer of  TPMS_TIME_INFO
@@ -25,6 +25,9 @@ TPM2_PolicyCounterTimer(PolicyCounterTimer_In* in  // IN: input parameter list
     TPM_CC       commandCode = TPM_CC_PolicyCounterTimer;
     HASH_STATE   hashState;
     TPM2B_DIGEST argHash;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
     // Get a marshaled time structure
@@ -65,31 +68,31 @@ TPM2_PolicyCounterTimer(PolicyCounterTimer_In* in  // IN: input parameter list
     }
     // Internal Data Update
     // Start argument list hash
-    argHash.t.size = CryptHashStart(&hashState, session->authHashAlg);
+    argHash.t.size = CryptoHash_HashStart(&hashState, session->authHashAlg);
     //  add operandB
-    CryptDigestUpdate2B(&hashState, &in->operandB.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &in->operandB.b);
     //  add offset
-    CryptDigestUpdateInt(&hashState, sizeof(UINT16), in->offset);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(UINT16), in->offset);
     //  add operation
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_EO), in->operation);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_EO), in->operation);
     //  complete argument hash
-    CryptHashEnd2B(&hashState, &argHash.b);
+    CryptoCommon_HashEnd2B(&hashState, &argHash.b);
 
     // update policyDigest
     //  start hash
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     //  add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     //  add argument digest
-    CryptDigestUpdate2B(&hashState, &argHash.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &argHash.b);
 
     // complete the digest
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     return TPM_RC_SUCCESS;
 }

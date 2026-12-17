@@ -58,7 +58,7 @@ LIB_EXPORT void _TPM_Init(void)
     {
         FAIL(FATAL_ERROR_NV_INIT);
     }
-    else if(!CryptInit())
+    else if(!CryptoCommon_Init())
     {
         FAIL(FATAL_ERROR_CRYPTO_INIT);
     }
@@ -80,7 +80,7 @@ LIB_EXPORT void _TPM_Init(void)
     }
 
     g_initCompleted = TRUE;
-    if(! _plat__InFailureMode())
+    if(!_plat__InFailureMode())
     {
         _plat__EndOkTpmInit();
     }

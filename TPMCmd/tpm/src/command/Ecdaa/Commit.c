@@ -1,8 +1,10 @@
 #include "Tpm.h"
 #include "Commit_fp.h"
-#include "TpmMath_Util_fp.h"
 
 #if CC_Commit  // Conditional expansion of this file
+
+// The ECC crypto backend must support ECDAA.
+MUST_BE_1(ECC_ECDAA_SUPPORTED);
 
 /*(See part 3 specification)
 // This command performs the point multiply operations for anonymous signing
@@ -49,7 +51,7 @@ TPM2_Commit(Commit_In*  in,  // IN: input parameter list
     // NOTE: a sign + decrypt key has no scheme so it will not be an anonymous one
     // and an unrestricted sign key might no have a signing scheme but it can't
     // be use in Commit()
-    if(!CryptIsSchemeAnonymous(parms->scheme.scheme))
+    if(!CryptoCommon_IsSchemeAnonymous(parms->scheme.scheme))
         return TPM_RCS_SCHEME + RC_Commit_signHandle;
 
     // Make sure that both parts of P2 are present if either is present
@@ -58,12 +60,12 @@ TPM2_Commit(Commit_In*  in,  // IN: input parameter list
 
     // Get prime modulus for the curve. This is needed later but getting this now
     // allows confirmation that the curve exists.
-    if(!TpmMath_IntTo2B(ExtEcc_CurveGetPrime(parms->curveID), &p.b, 0))
+    if(!CryptoEcc_GetPrimeModulusForCurve(parms->curveID, &p.b, 0))
         return TPM_RCS_KEY + RC_Commit_signHandle;
 
     // Get the random value that will be used in the point multiplications
     // Note: this does not commit the count.
-    if(!CryptGenerateR(&r, NULL, parms->curveID, &eccKey->name))
+    if(!CryptoEcc_GenerateR(&r, NULL, parms->curveID, &eccKey->name))
         return TPM_RC_NO_RESULT;
 
     // Set up P2 if s2 and Y2 are provided
@@ -78,24 +80,24 @@ TPM2_Commit(Commit_In*  in,  // IN: input parameter list
 
         // Compute x2  HnameAlg(s2) mod p
         //      do the hash operation on s2 with the size of curve 'p'
-        x2.t.size = CryptHashBlock(eccKey->publicArea.nameAlg,
-                                   in->s2.t.size,
-                                   in->s2.t.buffer,
-                                   sizeof(x2.t.buffer),
-                                   x2.t.buffer);
+        x2.t.size = CryptoCommon_HashBlock(eccKey->publicArea.nameAlg,
+                                           in->s2.t.size,
+                                           in->s2.t.buffer,
+                                           sizeof(x2.t.buffer),
+                                           x2.t.buffer);
 
         // If there were error returns in the hash routine, indicate a problem
         // with the hash algorithm selection
         if(x2.t.size == 0)
             return TPM_RCS_HASH + RC_Commit_signHandle;
-        // The size of the remainder will be same as the size of p. DivideB() will
+        // The size of the remainder will be same as the size of p. CryptoEcc_DivideB() will
         // pad the results (leading zeros) if necessary to make the size the same
         P2.x.t.size = p.t.size;
         //  set p2.x = hash(s2) mod p
-        if(DivideB(&x2.b, &p.b, NULL, &P2.x.b) != TPM_RC_SUCCESS)
+        if(CryptoEcc_DivideB(&x2.b, &p.b, NULL, &P2.x.b) != TPM_RC_SUCCESS)
             return TPM_RC_NO_RESULT;
 
-        if(!CryptEccIsPointOnCurve(parms->curveID, pP2))
+        if(!CryptoEcc_IsPointOnCurve(parms->curveID, pP2))
             return TPM_RCS_ECC_POINT + RC_Commit_s2;
 
         if(eccKey->attributes.publicOnly == SET)
@@ -107,28 +109,28 @@ TPM2_Commit(Commit_In*  in,  // IN: input parameter list
     if(in->P1.size > 4)
     {
         pP1 = &in->P1.point;
-        if(!CryptEccIsPointOnCurve(parms->curveID, pP1))
+        if(!CryptoEcc_IsPointOnCurve(parms->curveID, pP1))
             return TPM_RCS_ECC_POINT + RC_Commit_P1;
     }
 
-    // Pass the parameters to CryptCommit.
+    // Pass the parameters to TpmEcc_Commit.
     // The work is not done in-line because it does several point multiplies
     // with the same curve.  It saves work by not having to reload the curve
     // parameters multiple times.
-    result = CryptEccCommitCompute(&out->K.point,
-                                   &out->L.point,
-                                   &out->E.point,
-                                   parms->curveID,
-                                   pP1,
-                                   pP2,
-                                   &eccKey->sensitive.sensitive.ecc,
-                                   &r);
+    result = CryptoEcc_CommitCompute(&out->K.point,
+                                     &out->L.point,
+                                     &out->E.point,
+                                     parms->curveID,
+                                     pP1,
+                                     pP2,
+                                     &eccKey->sensitive.sensitive.ecc,
+                                     &r);
     if(result != TPM_RC_SUCCESS)
         return result;
 
     // The commit computation was successful so complete the commit by setting
     // the bit
-    out->counter = CryptCommit();
+    out->counter = CryptoEcc_Commit();
 
     return TPM_RC_SUCCESS;
 }

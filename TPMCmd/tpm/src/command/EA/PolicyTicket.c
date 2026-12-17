@@ -16,8 +16,8 @@
 //      TPM_RC_SIZE             'timeout' or 'cpHash' has invalid size for the
 //      TPM_RC_TICKET           'ticket' is not valid
 TPM_RC
-TPM2_PolicyTicket(PolicyTicket_In* in  // IN: input parameter list
-)
+TPM2_PolicyTicket(PolicyTicket_In* in,    // IN: input parameter list
+                  PolicyTicket_Out* out)  // OUT: Empty
 {
     TPM_RC       result;
     SESSION*     session;
@@ -25,6 +25,9 @@ TPM2_PolicyTicket(PolicyTicket_In* in  // IN: input parameter list
     TPMT_TK_AUTH ticketToCompare;
     TPM_CC       commandCode = TPM_CC_PolicySecret;
     BOOL         expiresOnReset;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -65,14 +68,14 @@ TPM2_PolicyTicket(PolicyTicket_In* in  // IN: input parameter list
         return result;
     // Validate Ticket
     // Re-generate policy ticket by input parameters
-    result = TicketComputeAuth(in->ticket.tag,
-                               in->ticket.hierarchy,
-                               authTimeout,
-                               expiresOnReset,
-                               &in->cpHashA,
-                               &in->policyRef,
-                               &in->authName,
-                               &ticketToCompare);
+    result = CryptoCommon_TicketComputeAuth(in->ticket.tag,
+                                            in->ticket.hierarchy,
+                                            authTimeout,
+                                            expiresOnReset,
+                                            &in->cpHashA,
+                                            &in->policyRef,
+                                            &in->authName,
+                                            &ticketToCompare);
     if(result != TPM_RC_SUCCESS)
         return result;
 

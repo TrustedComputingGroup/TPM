@@ -22,9 +22,10 @@ TPM2_Quote(Quote_In*  in,  // IN: input parameter list
     TPMS_ATTEST   quoted;
     OBJECT*       signObject = HandleToObject(in->signHandle);
     // Input Validation
-    if(!IsSigningObject(signObject))
+    // This command tolerates NULL signObject, returning a NULL signature below.
+    if(signObject != NULL && !IsSigningObject(signObject))
         return TPM_RCS_KEY + RC_Quote_signHandle;
-    if(!CryptSelectSignScheme(signObject, &in->inScheme))
+    if(!SelectAttestSignScheme(signObject, &in->inScheme))
         return TPM_RCS_SCHEME + RC_Quote_inScheme;
 
     // Command Output
@@ -41,7 +42,9 @@ TPM2_Quote(Quote_In*  in,  // IN: input parameter list
     // Get hash algorithm in sign scheme.  This hash algorithm is used to
     // compute PCR digest. If there is no algorithm, then the PCR cannot
     // be digested and this command returns TPM_RC_SCHEME
-    hashAlg = in->inScheme.details.any.hashAlg;
+    // A scheme with no hash of its own, such as pure ML-DSA, uses the signing
+    // key's Name algorithm instead (errata 1, section 2.6).
+    hashAlg = AttestHashAlg(signObject, &in->inScheme);
 
     if(hashAlg == TPM_ALG_NULL)
         return TPM_RCS_SCHEME + RC_Quote_inScheme;

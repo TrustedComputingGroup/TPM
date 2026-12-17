@@ -127,12 +127,6 @@ EntityGetLoadStatus(COMMAND* command  // IN/OUT: command parsing structure
                 // Any PCR handle that is unmarshaled successfully referenced
                 // a PCR that is defined.
                 break;
-#if CC_AC_Send
-            case TPM_HT_AC:
-                // Use the TPM-specific routine to search for the AC
-                result = AcIsAccessible(handle);
-                break;
-#endif
             case TPM_HT_EXTERNAL_NV:
             case TPM_HT_PERMANENT_NV:
                 // Not yet supported.
@@ -230,7 +224,7 @@ EntityGetAuthValue(TPMI_DH_ENTITY handle,  // IN: handle of entity
                 // special handling if this is a sequence object
                 if(ObjectIsSequence(object))
                 {
-                    pAuth = &((HASH_OBJECT*)object)->auth;
+                    pAuth = &((SEQUENCE_OBJECT*)object)->auth;
                 }
                 else
                 {
@@ -343,7 +337,7 @@ EntityGetAuthPolicy(TPMI_DH_ENTITY handle,     // IN: handle of entity
         case TPM_HT_NV_INDEX:
             // authPolicy for a NV index
             {
-                NV_INDEX* nvIndex   = NvGetIndexInfo(handle, NULL);
+                NV_INDEX* nvIndex     = NvGetIndexInfo(handle, NULL);
                 NV_INDEX  tempNvIndex = {0};
                 if(nvIndex == NULL)
                 {

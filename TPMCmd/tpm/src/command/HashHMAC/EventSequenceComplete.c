@@ -15,24 +15,28 @@ TPM2_EventSequenceComplete(
     EventSequenceComplete_Out* out  // OUT: output parameter list
 )
 {
-    HASH_OBJECT* hashObject;
-    UINT32       i;
-    TPM_ALG_ID   hashAlg;
+    SEQUENCE_OBJECT* sequenceObject;
+    UINT32           i;
+    TPM_ALG_ID       hashAlg;
     // Input validation
     // get the event sequence object pointer
-    hashObject = (HASH_OBJECT*)HandleToObject(in->sequenceHandle);
-    pAssert_RC(hashObject != NULL);
+    sequenceObject = (SEQUENCE_OBJECT*)HandleToObject(in->sequenceHandle);
+    pAssert_RC(sequenceObject != NULL);
 
     // input handle must reference an event sequence object
-    if(hashObject->attributes.eventSeq != SET)
+    if(sequenceObject->attributes.eventSeq != SET)
+    {
         return TPM_RCS_MODE + RC_EventSequenceComplete_sequenceHandle;
+    }
 
     // see if a PCR extend is requested in call
     if(in->pcrHandle != TPM_RH_NULL)
     {
         // see if extend of the PCR is allowed at the locality of the command,
         if(!PCRIsExtendAllowed(in->pcrHandle))
+        {
             return TPM_RC_LOCALITY;
+        }
         // if an extend is going to take place, then check to see if there has
         // been an orderly shutdown. If so, and the selected PCR is one of the
         // state saved PCR, then the orderly state has to change. The orderly state
@@ -44,32 +48,38 @@ TPM2_EventSequenceComplete(
         // there was. So, this must indicate that a future Shutdown(STATE) has
         // something to do.
         if(PCRIsStateSaved(in->pcrHandle))
+        {
             RETURN_IF_ORDERLY;
+        }
     }
     // Command Output
     out->results.count = 0;
 
     for(i = 0; i < HASH_COUNT; i++)
     {
-        hashAlg = CryptHashGetAlgByIndex(i);
+        HASH_STATE hashState;
+        hashAlg = CryptoHash_GetAlgByIndex(i);
+        CryptoHash_ImportState(&hashState, &sequenceObject->state.hash[i]);
         // Update last piece of data
-        CryptDigestUpdate2B(&hashObject->state.hashState[i], &in->buffer.b);
+        CryptoCommon_DigestUpdate2B(&hashState, &in->buffer.b);
         // Complete hash
         out->results.digests[out->results.count].hashAlg = hashAlg;
-        CryptHashEnd(&hashObject->state.hashState[i],
-                     CryptHashGetDigestSize(hashAlg),
-                     (BYTE*)&out->results.digests[out->results.count].digest);
+        CryptoHash_HashEnd(&hashState,
+                           CryptoCommon_HashGetDigestSize(hashAlg),
+                           (BYTE*)&out->results.digests[out->results.count].digest);
         // Extend PCR
         if(in->pcrHandle != TPM_RH_NULL)
+        {
             PCRExtend(in->pcrHandle,
                       hashAlg,
-                      CryptHashGetDigestSize(hashAlg),
+                      CryptoCommon_HashGetDigestSize(hashAlg),
                       (BYTE*)&out->results.digests[out->results.count].digest);
+        }
         out->results.count++;
     }
     // Internal Data Update
     // mark sequence object as evict so it will be flushed on the way out
-    hashObject->attributes.evict = SET;
+    sequenceObject->attributes.evict = SET;
 
     return TPM_RC_SUCCESS;
 }

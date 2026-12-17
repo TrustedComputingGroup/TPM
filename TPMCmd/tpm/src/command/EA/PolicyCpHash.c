@@ -13,12 +13,15 @@
 //                              by the hash algorithm associated with
 //                              'policySession'
 TPM_RC
-TPM2_PolicyCpHash(PolicyCpHash_In* in  // IN: input parameter list
-)
+TPM2_PolicyCpHash(PolicyCpHash_In* in,    // IN: input parameter list
+                  PolicyCpHash_Out* out)  // OUT: Empty
 {
     SESSION*   session;
     TPM_CC     commandCode = TPM_CC_PolicyCpHash;
     HASH_STATE hashState;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -29,7 +32,7 @@ TPM2_PolicyCpHash(PolicyCpHash_In* in  // IN: input parameter list
     // A valid cpHash must have the same size as session hash digest
     // NOTE: the size of the digest can't be zero because TPM_ALG_NULL
     // can't be used for the authHashAlg.
-    if(in->cpHashA.t.size != CryptHashGetDigestSize(session->authHashAlg))
+    if(in->cpHashA.t.size != CryptoCommon_HashGetDigestSize(session->authHashAlg))
         return TPM_RCS_SIZE + RC_PolicyCpHash_cpHashA;
 
     // error if the cpHash in session context is not empty and is not the same
@@ -44,19 +47,19 @@ TPM2_PolicyCpHash(PolicyCpHash_In* in  // IN: input parameter list
     // Update policy hash
     // policyDigestnew = hash(policyDigestold || TPM_CC_PolicyCpHash || cpHashA)
     //  Start hash
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     //  add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     //  add cpHashA
-    CryptDigestUpdate2B(&hashState, &in->cpHashA.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &in->cpHashA.b);
 
     //  complete the digest and get the results
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     // update cpHash in session context
     session->u1.cpHash                  = in->cpHashA;

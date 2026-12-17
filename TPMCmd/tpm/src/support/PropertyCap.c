@@ -38,17 +38,18 @@ static BOOL TPMPropertyIsDefined(TPM_PT  property,  // IN: property
             // from the title page of the specification
             *value = spec_capability_value.tpmSpecLevel;
             break;
-        case TPM_PT_REVISION:
+        case TPM_PT_VERSION:
             // from the title page of the specification
             *value = spec_capability_value.tpmSpecVersion;
             break;
-        case TPM_PT_DAY_OF_YEAR:
+        case TPM_PT_ERRATA:
             // computed from the date value on the title page of the specification
-            *value = spec_capability_value.tpmSpecDayOfYear;
+            *value = spec_capability_value.tpmSpecErrata;
             break;
         case TPM_PT_YEAR:
-            // from the title page of the specification
-            *value = spec_capability_value.tpmSpecYear;
+            // starting with 185, this value is 0 to indicate that TPM_PT_ERRATA
+            // holds the errata number instead of the day of the year.
+            *value = 0;
             break;
 
         case TPM_PT_MANUFACTURER:
@@ -215,7 +216,7 @@ static BOOL TPMPropertyIsDefined(TPM_PT  property,  // IN: property
             *value += sizeof(UINT16);
             // add integrity hash size
             *value += sizeof(UINT16) +
-                CryptHashGetDigestSize(CONTEXT_INTEGRITY_HASH_ALG);
+                CryptoCommon_HashGetDigestSize(CONTEXT_INTEGRITY_HASH_ALG);
             // Add fingerprint size, which is the same as sequence size
             *value += sizeof(UINT64);
             // Add OBJECT structure size
@@ -239,7 +240,7 @@ static BOOL TPMPropertyIsDefined(TPM_PT  property,  // IN: property
             *value += sizeof(UINT16);
 // Add integrity hash size
             *value += sizeof(UINT16) +
-                CryptHashGetDigestSize(CONTEXT_INTEGRITY_HASH_ALG);
+                CryptoCommon_HashGetDigestSize(CONTEXT_INTEGRITY_HASH_ALG);
       // Add fingerprint size, which is the same as sequence size
             *value += sizeof(UINT64);
             // Add SESSION structure size
@@ -324,6 +325,44 @@ static BOOL TPMPropertyIsDefined(TPM_PT  property,  // IN: property
         case TPM_PT_FIRMWARE_MAX_SVN:
             *value = _plat__GetTpmFirmwareMaxSvn();
             break;
+        case TPM_PT_ML_PARAMETER_SETS:
+        {
+            union
+            {
+                TPMA_ML_PARAMETER_SET attr;
+                UINT32                u32;
+            } flags = {TPMA_ZERO_INITIALIZER()};
+
+#if ALG_MLKEM
+#  if MLKEM_512
+            SET_ATTRIBUTE(flags.attr, TPMA_ML_PARAMETER_SET, mlKem_512);
+#  endif
+#  if MLKEM_768
+            SET_ATTRIBUTE(flags.attr, TPMA_ML_PARAMETER_SET, mlKem_768);
+#  endif
+#  if MLKEM_1024
+            SET_ATTRIBUTE(flags.attr, TPMA_ML_PARAMETER_SET, mlKem_1024);
+#  endif
+#endif // ALG_MLKEM
+
+#if ALG_MLDSA
+#  if MLDSA_44
+            SET_ATTRIBUTE(flags.attr, TPMA_ML_PARAMETER_SET, mlDsa_44);
+#  endif
+#  if MLDSA_65
+            SET_ATTRIBUTE(flags.attr, TPMA_ML_PARAMETER_SET, mlDsa_65);
+#  endif
+#  if MLDSA_87
+            SET_ATTRIBUTE(flags.attr, TPMA_ML_PARAMETER_SET, mlDsa_87);
+#  endif
+#  if MLDSA_EXT_MU
+            SET_ATTRIBUTE(flags.attr, TPMA_ML_PARAMETER_SET, extMu);
+#  endif
+#endif // ALG_MLDSA
+
+            *value = flags.u32;
+            break;
+        }
 
         // Start of variable commands
         case TPM_PT_PERMANENT:

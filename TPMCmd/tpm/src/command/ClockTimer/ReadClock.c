@@ -7,11 +7,13 @@
 // read the current TPMS_TIMER_INFO structure settings
 */
 TPM_RC
-TPM2_ReadClock(ReadClock_Out* out  // OUT: output parameter list
-)
+TPM2_ReadClock(ReadClock_In* in,    // IN: Empty
+               ReadClock_Out* out)  // OUT: output parameter list
 {
-    // Command Output
+    // Input parameter is not referenced in command action
+    NOT_REFERENCED(in);
 
+    // Command Output
     out->currentTime.time = g_time;
     TimeFillInfo(&out->currentTime.clockInfo);
 

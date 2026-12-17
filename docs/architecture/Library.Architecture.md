@@ -67,13 +67,20 @@ _NORMATIVE_ for the TPM Specification.
 
 ### Crypto Libraries
 
-The `Core` layer consumes cryptographic services from three
-_implementation-defined_ crypto libraries.  These libraries are specified by
-build flags as described in [TPM Crypto Libraries](Tpm.Crypto.Libraries.md).
+The `Core` layer consumes cryptographic services from the Crypto Common Library,
+along with several _implementation-defined_ crypto libraries via the APIs in
+`Crypto*_Interface.h`. These interfaces and the build flags that control them
+are described in [TPM Crypto Libraries](Tpm.Crypto.Libraries.md).
 
-The reference code supports OpenSSL as a placeholder library, with the intention
-that an implementor can replace this functionality by providing an
-implementation of the appropriate interface.
+The Common library is designed to include very high level crypto-relevant
+functionality that is not likely to be replaced by an implementation. For
+example, `CryptoCommon_CreateObject` is in the common library, but it calls
+other crypto services (e.g., RSA, ECC) via the crypto interfaces.
+
+The reference code provides placeholder implementations of the
+implementation-specific crypto libraries, with the intention that an implementor
+will replace various parts by providing an implementation of various crypto
+interfaces as desired.
 
 ### Platform Library
 
@@ -101,4 +108,4 @@ See [Tpm Platform API](Tpm.Platform.Api.md) for more info.
 
 <!-- created in https://app.diagrams.net/ -->
 
-![image](tpmdiagram.drawio.svg)
+![image](tpmdiagram.drawio.png)

@@ -52,7 +52,8 @@ TPM2_ObjectChangeAuth(ObjectChangeAuth_In*  in,  // IN: input parameter list
     sensitive.authValue = in->newAuth;
 
     // Protect the sensitive area
-    return SensitiveToPrivate(&sensitive,
+    return SensitiveToPrivate(&object->publicArea,
+                              &sensitive,
                               &object->name,
                               HandleToObject(in->parentHandle),
                               object->publicArea.nameAlg,

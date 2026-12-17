@@ -17,8 +17,8 @@
 //                                  is less than the size of 'operandB'
 //      TPM_RC_VALUE                'offset' is too large
 TPM_RC
-TPM2_PolicyNV(PolicyNV_In* in  // IN: input parameter list
-)
+TPM2_PolicyNV(PolicyNV_In* in,    // IN: input parameter list
+              PolicyNV_Out* out)  // OUT: Empty
 {
     TPM_RC       result;
     SESSION*     session;
@@ -29,6 +29,9 @@ TPM2_PolicyNV(PolicyNV_In* in  // IN: input parameter list
     TPM_CC       commandCode = TPM_CC_PolicyNV;
     HASH_STATE   hashState;
     TPM2B_DIGEST argHash;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -68,38 +71,38 @@ TPM2_PolicyNV(PolicyNV_In* in  // IN: input parameter list
     // Internal Data Update
 
     // Start argument hash
-    argHash.t.size = CryptHashStart(&hashState, session->authHashAlg);
+    argHash.t.size = CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add operandB
-    CryptDigestUpdate2B(&hashState, &in->operandB.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &in->operandB.b);
 
     //  add offset
-    CryptDigestUpdateInt(&hashState, sizeof(UINT16), in->offset);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(UINT16), in->offset);
 
     //  add operation
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_EO), in->operation);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_EO), in->operation);
 
     //  complete argument digest
-    CryptHashEnd2B(&hashState, &argHash.b);
+    CryptoCommon_HashEnd2B(&hashState, &argHash.b);
 
     // Update policyDigest
     //  Start digest
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     //  add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     //  add argument digest
-    CryptDigestUpdate2B(&hashState, &argHash.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &argHash.b);
 
     // Adding nvName
-    CryptDigestUpdate2B(&hashState, &EntityGetName(in->nvIndex, &nvName)->b);
+    CryptoCommon_DigestUpdate2B(&hashState, &EntityGetName(in->nvIndex, &nvName)->b);
 
     // complete the digest
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     return TPM_RC_SUCCESS;
 }

@@ -13,12 +13,15 @@
 //                              by the hash algorithm associated with
 //                              'policySession'
 TPM_RC
-TPM2_PolicyTemplate(PolicyTemplate_In* in  // IN: input parameter list
-)
+TPM2_PolicyTemplate(PolicyTemplate_In* in,    // IN: input parameter list
+                    PolicyTemplate_Out* out)  // OUT: Empty
 {
     SESSION*   session;
     TPM_CC     commandCode = TPM_CC_PolicyTemplate;
     HASH_STATE hashState;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -34,7 +37,8 @@ TPM2_PolicyTemplate(PolicyTemplate_In* in  // IN: input parameter list
         return TPM_RC_CPHASH;
 
     // A valid templateHash must have the same size as session hash digest
-    if(in->templateHash.t.size != CryptHashGetDigestSize(session->authHashAlg))
+    if(in->templateHash.t.size
+       != CryptoCommon_HashGetDigestSize(session->authHashAlg))
         return TPM_RCS_SIZE + RC_PolicyTemplate_templateHash;
 
     // Internal Data Update
@@ -42,19 +46,19 @@ TPM2_PolicyTemplate(PolicyTemplate_In* in  // IN: input parameter list
     // policyDigestnew = hash(policyDigestold || TPM_CC_PolicyCpHash
     //  || cpHashA.buffer)
     //  Start hash
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     //  add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     //  add cpHashA
-    CryptDigestUpdate2B(&hashState, &in->templateHash.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &in->templateHash.b);
 
     //  complete the digest and get the results
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     // update templateHash in session context
     session->u1.templateHash                  = in->templateHash;

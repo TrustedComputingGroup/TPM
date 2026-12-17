@@ -102,7 +102,7 @@ TPM2_GetCapability(GetCapability_In*  in,  // IN: input parameter list
             break;
 #  if ALG_ECC
         case TPM_CAP_ECC_CURVES:
-            out->moreData = CryptCapGetECCCurve(
+            out->moreData = CryptoEcc_CapGetCurve(
                 (TPM_ECC_CURVE)in->property, in->propertyCount, &data->eccCurves);
             break;
 #  endif  // ALG_ECC

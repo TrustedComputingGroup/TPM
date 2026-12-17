@@ -7,8 +7,8 @@
 // Make a transient object persistent or evict a persistent object
 */
 //  Return Type: TPM_RC
-//      TPM_RC_ATTRIBUTES   an object with 'temporary', 'stClear' or 'publicOnly'
-//                          attribute SET cannot be made persistent
+//      TPM_RC_ATTRIBUTES   an object with 'temporary' or 'stClear' attribute
+//                          SET cannot be made persistent
 //      TPM_RC_HIERARCHY    'auth' cannot authorize the operation in the hierarchy
 //                          of 'evictObject';
 //                          an object in a firmware-bound or SVN-bound hierarchy
@@ -20,11 +20,14 @@
 //      TPM_RC_RANGE        'persistentHandle' is not in the range corresponding to
 //                          the hierarchy of 'evictObject'
 TPM_RC
-TPM2_EvictControl(EvictControl_In* in  // IN: input parameter list
-)
+TPM2_EvictControl(EvictControl_In* in,    // IN: input parameter list
+                  EvictControl_Out* out)  // OUT: Empty
 {
     TPM_RC  result;
     OBJECT* evictObject;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -38,10 +41,9 @@ TPM2_EvictControl(EvictControl_In* in  // IN: input parameter list
        || HierarchyIsSvnLimited(evictObject->hierarchy))
         return TPM_RCS_HIERARCHY + RC_EvictControl_objectHandle;
 
-    // Temporary, stClear or public only objects can not be made persistent
+    // Temporary or stClear objects can not be made persistent
     if(evictObject->attributes.temporary == SET
-       || evictObject->attributes.stClear == SET
-       || evictObject->attributes.publicOnly == SET)
+       || evictObject->attributes.stClear == SET)
         return TPM_RCS_ATTRIBUTES + RC_EvictControl_objectHandle;
 
     // If objectHandle refers to a persistent object, it should be the same as

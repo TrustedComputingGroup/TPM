@@ -9,16 +9,21 @@
 //                            'locality' have been disabled
 //                            by previous TPM2_PolicyLocality() calls.
 TPM_RC
-TPM2_PolicyLocality(PolicyLocality_In* in  // IN: input parameter list
-)
+TPM2_PolicyLocality(PolicyLocality_In* in,    // IN: input parameter list
+                    PolicyLocality_Out* out)  // OUT: Empty
 {
     SESSION*   session;
     BYTE       marshalBuffer[sizeof(TPMA_LOCALITY)];
+    INT32      marshalBufferSize = sizeof(marshalBuffer);
     BYTE       prevSetting[sizeof(TPMA_LOCALITY)];
+    INT32      prevSettingSize = sizeof(prevSetting);
     UINT32     marshalSize;
     BYTE*      buffer;
     TPM_CC     commandCode = TPM_CC_PolicyLocality;
     HASH_STATE hashState;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -29,7 +34,8 @@ TPM2_PolicyLocality(PolicyLocality_In* in  // IN: input parameter list
     // Get new locality setting in canonical form
     marshalBuffer[0] = 0;  // Code analysis says that this is not initialized
     buffer           = marshalBuffer;
-    marshalSize      = TPMA_LOCALITY_Marshal(&in->locality, &buffer, NULL);
+    TPMA_LOCALITY_Marshal(&in->locality, &buffer, &marshalBufferSize);
+    marshalSize = sizeof(TPMA_LOCALITY);
 
     // Its an error if the locality parameter is zero
     if(marshalBuffer[0] == 0)
@@ -38,7 +44,7 @@ TPM2_PolicyLocality(PolicyLocality_In* in  // IN: input parameter list
     // Get existing locality setting in canonical form
     prevSetting[0] = 0;  // Code analysis says that this is not initialized
     buffer         = prevSetting;
-    TPMA_LOCALITY_Marshal(&session->commandLocality, &buffer, NULL);
+    TPMA_LOCALITY_Marshal(&session->commandLocality, &buffer, &prevSettingSize);
 
     // If the locality has previously been set
     if(prevSetting[0] != 0
@@ -78,19 +84,19 @@ TPM2_PolicyLocality(PolicyLocality_In* in  // IN: input parameter list
     // Update policy hash
     // policyDigestnew = hash(policyDigestold || TPM_CC_PolicyLocality || locality)
     // Start hash
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     // add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     // add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     // add input locality
-    CryptDigestUpdate(&hashState, marshalSize, marshalBuffer);
+    CryptoHash_DigestUpdate(&hashState, marshalSize, marshalBuffer);
 
     // complete the digest
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     // update session locality by unmarshal function.  The function must succeed
     // because both input and existing locality setting have been validated.

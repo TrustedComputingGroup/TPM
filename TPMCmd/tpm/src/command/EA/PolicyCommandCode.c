@@ -11,12 +11,15 @@
 //                          a different value
 
 TPM_RC
-TPM2_PolicyCommandCode(PolicyCommandCode_In* in  // IN: input parameter list
-)
+TPM2_PolicyCommandCode(PolicyCommandCode_In* in,    // IN: input parameter list
+                       PolicyCommandCode_Out* out)  // OUT: Empty
 {
     SESSION*   session;
     TPM_CC     commandCode = TPM_CC_PolicyCommandCode;
     HASH_STATE hashState;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input validation
 
@@ -33,19 +36,19 @@ TPM2_PolicyCommandCode(PolicyCommandCode_In* in  // IN: input parameter list
     // Update policy hash
     // policyDigestnew = hash(policyDigestold || TPM_CC_PolicyCommandCode || code)
     //  Start hash
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     //  add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     //  add input commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), in->code);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), in->code);
 
     //  complete the hash and get the results
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     // update commandCode value in session context
     session->commandCode = in->code;

@@ -4,7 +4,6 @@
 * [Windows build](#windows-build)
   * [Introduction](#introduction)
   * [OpenSSL library](#openssl-library)
-  * [Wolfcrypt library (wolfSSL)](#wolfcrypt-library-wolfssl)
 
 ## Introduction
 
@@ -26,7 +25,7 @@ the following underlying cryptographic libraries:
         path, so that it is available when you run the simulator executable (e.g. copy
         it into the same folder where `simulator.exe` is located).
 
-        Recommended version of OpenSSL is `1.1.1d` or higher.
+        Recommended version of OpenSSL is `3.5` (April 2025) or higher.
 
    2. Create `TPMCmd/OsslInclude/openssl` folder and copy there the contents of the
       `openssl/include/openssl` folder in the OpenSSL source tree used to build the
@@ -47,35 +46,20 @@ the following underlying cryptographic libraries:
 
       Location of libcrypto: 64Bit
       ...TPMCmd\lib\x64\libcrypto.lib
-      ...TPMCmd\lib\x64\libcrypto-1_1-x64.dll
+      ...TPMCmd\lib\x64\libcrypto-3-x64.dll
 
       Location of libcrypto: 32Bit
       ...TPMCmd\lib\x86\libcrypto.lib
-      ...TPMCmd\lib\x86\libcrypto-1_1.dll
+      ...TPMCmd\lib\x86\libcrypto-3.dll
+
+      Location of libcrypto: ARM64Bit
+      ...TPMCmd\lib\arm64\libcrypto.lib
+      ...TPMCmd\lib\arm64\libcrypto-1_1-arm64.dll
 
       OpenSSL Header file location:
       ...TPMCmd/OsslInclude/x86/openssl/
       ...TPMCmd/OsslInclude/x64/openssl/
+      ...TPMCmd/OsslInclude/arm64/openssl/
       ```
 
    3. Build the solution with either Debug or Release as the active configuration.
-
-## Wolfcrypt library (wolfSSL)
-
-WARNING: CURRENTLY UNSUPPORTED
-
-   1. WolfSSL is included as a submodule. Initialize and update the submodule to fetch
-      the project and checkout the appropriate commit.
-
-        > git submodule init
-        > git submodule update
-
-        The current commit will point the minimum recommended version of wolfSSL.
-        Moving to a more recent tag or commit should also be supported but might not
-        be tested.
-
-   2. Build the solution with either WolfDebug or WolfRelease as the active
-      configuration, either from inside the Visual Studio or with the following
-      command line:
-
-        > msbuild TPMCmd\simulator.sln /p:Configuration=WolfDebug

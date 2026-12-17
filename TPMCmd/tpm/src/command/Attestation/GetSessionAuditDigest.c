@@ -30,9 +30,10 @@ TPM2_GetSessionAuditDigest(
     TPMS_ATTEST auditInfo;
     OBJECT*     signObject = HandleToObject(in->signHandle);
     // Input Validation
-    if(!IsSigningObject(signObject))
+    // This command tolerates NULL signObject, returning a NULL signature below.
+    if(signObject != NULL && !IsSigningObject(signObject))
         return TPM_RCS_KEY + RC_GetSessionAuditDigest_signHandle;
-    if(!CryptSelectSignScheme(signObject, &in->inScheme))
+    if(!SelectAttestSignScheme(signObject, &in->inScheme))
         return TPM_RCS_SCHEME + RC_GetSessionAuditDigest_inScheme;
 
     // session must be an audit session

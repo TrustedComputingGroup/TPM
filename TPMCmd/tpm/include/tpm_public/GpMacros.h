@@ -15,11 +15,11 @@
 //** For Self-test
 // These macros are used in CryptUtil to invoke the incremental self test.
 #if ENABLE_SELF_TESTS
-#  define TPM_DO_SELF_TEST(alg)              \
-      do                                     \
-      {                                      \
-          if(TEST_BIT(alg, g_toTest))        \
-              CryptTestAlgorithm(alg, NULL); \
+#  define TPM_DO_SELF_TEST(alg)                      \
+      do                                             \
+      {                                              \
+          if(TEST_BIT(alg, g_toTest))                \
+              CryptoCommon_TestAlgorithm(alg, NULL); \
       } while(0)
 #else
 #  define TPM_DO_SELF_TEST(alg)
@@ -140,6 +140,15 @@
           SETFAILED(failCode);                       \
           returnVar = returnCode;                    \
           goto Exit;                                 \
+      } while(0)
+
+// like FAIL_EXIT, but does not interact with the return value.
+// This is useful for unusual return-valued functions.
+#  define FAIL_EXIT_RETURN_VALUE_AGNOSTIC(failCode) \
+      do                                            \
+      {                                             \
+          SETFAILED(failCode);                      \
+          goto Exit;                                \
       } while(0)
 
 #endif  // !LONGJMP_SUPPORTED
@@ -268,10 +277,10 @@
 #  define pAssert_NORET(a)
 #  define pAssert_VOID_OK(a)
 #else
-#  define pAssert(a)                       \
-      do                                   \
-      {                                    \
-          if(!(a))                         \
+#  define pAssert(a)                    \
+      do                                \
+      {                                 \
+          if(!(a))                      \
               FAIL(FATAL_ERROR_ASSERT); \
       } while(0)
 
@@ -353,6 +362,17 @@
             goto Error;       \
     } while(0)
 
+// Returns the given return code if not TPM_RC_SUCCESS.
+#define RETURN_IF_NOT_SUCCESS(rc)    \
+    do                               \
+    {                                \
+        TPM_RC retval = (rc);        \
+        if(retval != TPM_RC_SUCCESS) \
+        {                            \
+            return retval;           \
+        }                            \
+    } while(0)
+
 #ifndef IsOdd
 #  define IsOdd(a) (((a) & 1) != 0)
 #endif
@@ -415,16 +435,29 @@
 #  define INITIALIZER(_value_)
 #endif
 
-// This macro will create an OID. All OIDs are in DER form with a first octet of
-// 0x06 indicating an OID fallowed by an octet indicating the number of octets in the
-// rest of the OID. This allows a user of this OID to know how much/little to copy.
-#define MAKE_OID(NAME) EXTERN const BYTE OID##NAME[] INITIALIZER({OID##NAME##_VALUE})
-
 // This definition is moved from TpmProfile.h because it is not actually vendor-
 // specific. It has to be the same size as the 'sequence' parameter of a TPMS_CONTEXT
 // and that is a UINT64. So, this is an invariant value
 #define CONTEXT_COUNTER UINT64
 
-#include "tpm_public/TpmCalculatedAttributes.h"
+// These macros use the selected libraries to get the proper include files.
+// clang-format off
+#define LIB_QUOTE(_STRING_)                    #_STRING_
+#define LIB_INCLUDE2(_LIB_, _BASENAME_)  LIB_QUOTE(_LIB_/_BASENAME_)
+#define LIB_INCLUDE(_LIB_, _BASENAME_)   LIB_INCLUDE2(_LIB_, _BASENAME_)
+// clang-format on
+
+// round up to a multiple of stride; by 0 if already a multiple
+#define ALIGN_UP(size, stride) ((((size) + (stride) - 1) / (stride)) * (stride))
+// rounds down to multiple of stride
+#define ALIGN_DOWN(size, stride) ((size) - ((size) % (stride)))
+#define IS_ALIGNED(ptr, stride)  ((((size_t)ptr) % (stride)) == 0)
+#define IS_ALIGNED4(ptr)         IS_ALIGNED(ptr, 4)
+
+#define UNUSED_PARAMETER(p) (void)p;
+
+#ifndef ARRAYSIZE
+#  define ARRAYSIZE(a) (sizeof(a) / sizeof(a[0]))
+#endif
 
 #endif  // GP_MACROS_H

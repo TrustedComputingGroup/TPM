@@ -53,7 +53,7 @@ TPM2_ContextLoad(ContextLoad_In*  in,  // IN: input parameter list
 
     // the size of the integrity value has to match the size of digest produced
     // by the integrity hash
-    if(integrity.t.size != CryptHashGetDigestSize(CONTEXT_INTEGRITY_HASH_ALG))
+    if(integrity.t.size != CryptoCommon_HashGetDigestSize(CONTEXT_INTEGRITY_HASH_ALG))
         return TPM_RCS_SIZE + RC_ContextLoad_context;
 
     // Make sure that the context blob has enough space for the fingerprint. This
@@ -80,14 +80,14 @@ TPM2_ContextLoad(ContextLoad_In*  in,  // IN: input parameter list
         return result;
 
     // Decrypt context data in place
-    CryptSymmetricDecrypt(buffer,
-                          CONTEXT_ENCRYPT_ALG,
-                          CONTEXT_ENCRYPT_KEY_BITS,
-                          symKey.t.buffer,
-                          &iv,
-                          TPM_ALG_CFB,
-                          size,
-                          buffer);
+    CryptoSym_Decrypt(buffer,
+                      CONTEXT_ENCRYPT_ALG,
+                      CONTEXT_ENCRYPT_KEY_BITS,
+                      symKey.t.buffer,
+                      &iv,
+                      TPM_ALG_CFB,
+                      size,
+                      buffer);
     // See if the fingerprint value matches. If not, it is symptomatic of either
     // a broken TPM or that the TPM is under attack so go into failure mode.
     if(!MemoryEqual(buffer, &in->context.sequence, sizeof(in->context.sequence)))

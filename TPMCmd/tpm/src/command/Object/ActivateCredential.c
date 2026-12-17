@@ -38,25 +38,30 @@ TPM2_ActivateCredential(ActivateCredential_In*  in,  // IN: input parameter list
     activateObject = HandleToObject(in->activateHandle);
 
     // input decrypt key must be an asymmetric, restricted decryption key
-    if(!CryptIsAsymAlgorithm(object->publicArea.type)
+    if(!CryptoCommon_IsAsymAlgorithm(object->publicArea.type)
        || !IS_ATTRIBUTE(object->publicArea.objectAttributes, TPMA_OBJECT, decrypt)
        || !IS_ATTRIBUTE(object->publicArea.objectAttributes, TPMA_OBJECT, restricted))
         return TPM_RCS_TYPE + RC_ActivateCredential_keyHandle;
 
     // Cannot activate credential of sequence object
     if(ObjectIsSequence(activateObject))
+    {
         return TPM_RCS_TYPE + RC_ActivateCredential_activateHandle;
+    }
 
     // Command output
 
     // Decrypt input credential data via asymmetric decryption.  A
     // TPM_RC_VALUE, TPM_RC_KEY or unmarshal errors may be returned at this
     // point
-    result = CryptSecretDecrypt(object, NULL, IDENTITY_STRING, &in->secret, &data);
+    result =
+        CryptoCommon_SecretDecrypt(object, NULL, IDENTITY_STRING, &in->secret, &data);
     if(result != TPM_RC_SUCCESS)
     {
         if(result == TPM_RC_KEY)
+        {
             return TPM_RC_FAILURE;
+        }
         return RcSafeAddToResult(result, RC_ActivateCredential_secret);
     }
     // this assertion is deliberately late, after other validation has happened
@@ -71,7 +76,9 @@ TPM2_ActivateCredential(ActivateCredential_In*  in,  // IN: input parameter list
                                 object,
                                 &out->certInfo);
     if(result != TPM_RC_SUCCESS)
+    {
         return RcSafeAddToResult(result, RC_ActivateCredential_credentialBlob);
+    }
 
     return TPM_RC_SUCCESS;
 }

@@ -29,6 +29,7 @@ TPM2_ContextSave(ContextSave_In*  in,  // IN: input parameter list
     TPM2B_DIGEST  integrity;
     UINT16        integritySize;
     BYTE*         buffer;
+    INT32         bufferSize;
 
     // This command may cause the orderlyState to be cleared due to
     // the update of state reset data. If the state is orderly and
@@ -56,8 +57,8 @@ TPM2_ContextSave(ContextSave_In*  in,  // IN: input parameter list
     fingerprintSize = sizeof(out->context.sequence);
 
     // Compute the integrity size at the beginning of context blob
-    integritySize =
-        sizeof(integrity.t.size) + CryptHashGetDigestSize(CONTEXT_INTEGRITY_HASH_ALG);
+    integritySize = sizeof(integrity.t.size)
+                    + CryptoCommon_HashGetDigestSize(CONTEXT_INTEGRITY_HASH_ALG);
 
     // Perform object or session specific context save
     switch(HandleGetType(in->saveHandle))
@@ -66,7 +67,7 @@ TPM2_ContextSave(ContextSave_In*  in,  // IN: input parameter list
         {
             OBJECT*            object = HandleToObject(in->saveHandle);
             ANY_OBJECT_BUFFER* outObject;
-            UINT16 objectSize = ObjectIsSequence(object) ? sizeof(HASH_OBJECT)
+            UINT16 objectSize = ObjectIsSequence(object) ? sizeof(SEQUENCE_OBJECT)
                                                          : sizeof(OBJECT);
 
             outObject         = (ANY_OBJECT_BUFFER*)(out->context.contextBlob.t.buffer
@@ -82,7 +83,10 @@ TPM2_ContextSave(ContextSave_In*  in,  // IN: input parameter list
             // computed before saving.
             if(object->publicArea.type == TPM_ALG_RSA
                && !(object->attributes.publicOnly))
-                CryptRsaLoadPrivateExponent(&object->publicArea, &object->sensitive);
+            {
+                CryptoRsa_LoadPrivateExponent(&object->publicArea,
+                                              &object->sensitive);
+            }
 #  endif
             // Make sure things fit
             pAssert_RC(out->context.contextBlob.t.size
@@ -94,22 +98,25 @@ TPM2_ContextSave(ContextSave_In*  in,  // IN: input parameter list
             gr.objectContextID++;
             // If object context ID overflows, TPM should be put in failure mode
             if(gr.objectContextID == 0)
+            {
                 FAIL(FATAL_ERROR_INTERNAL);
+            }
 
             // Fill in other return values for an object.
             out->context.sequence = gr.objectContextID;
             // For regular object, savedHandle is 0x80000000.  For sequence object,
             // savedHandle is 0x80000001.  For object with stClear, savedHandle
-            // is 0x80000002
+            // is 0x80000002. Sequence objects are stored in exported form at rest,
+            // so the MemoryCopy above already wrote the exportable representation.
             if(ObjectIsSequence(object))
             {
                 out->context.savedHandle = 0x80000001;
-                SequenceDataExport((HASH_OBJECT*)object,
-                                   (HASH_OBJECT_BUFFER*)outObject);
             }
             else
+            {
                 out->context.savedHandle =
                     (object->attributes.stClear == SET) ? 0x80000002 : 0x80000000;
+            }
             // Get object hierarchy
             out->context.hierarchy = object->hierarchy;
 
@@ -178,14 +185,14 @@ TPM2_ContextSave(ContextSave_In*  in,  // IN: input parameter list
         return result;
 
     // Encrypt context blob
-    CryptSymmetricEncrypt(out->context.contextBlob.t.buffer + integritySize,
-                          CONTEXT_ENCRYPT_ALG,
-                          CONTEXT_ENCRYPT_KEY_BITS,
-                          symKey.t.buffer,
-                          &iv,
-                          TPM_ALG_CFB,
-                          out->context.contextBlob.t.size - integritySize,
-                          out->context.contextBlob.t.buffer + integritySize);
+    CryptoSym_Encrypt(out->context.contextBlob.t.buffer + integritySize,
+                      CONTEXT_ENCRYPT_ALG,
+                      CONTEXT_ENCRYPT_KEY_BITS,
+                      symKey.t.buffer,
+                      &iv,
+                      TPM_ALG_CFB,
+                      out->context.contextBlob.t.size - integritySize,
+                      out->context.contextBlob.t.buffer + integritySize);
 
     // Compute integrity hash for the object
     // In this implementation, the same routine is used for both sessions
@@ -195,8 +202,9 @@ TPM2_ContextSave(ContextSave_In*  in,  // IN: input parameter list
         return result;
 
     // add integrity at the beginning of context blob
-    buffer = out->context.contextBlob.t.buffer;
-    TPM2B_DIGEST_Marshal(&integrity, &buffer, NULL);
+    buffer     = out->context.contextBlob.t.buffer;
+    bufferSize = sizeof(out->context.contextBlob.t.buffer);
+    TPM2B_DIGEST_Marshal(&integrity, &buffer, &bufferSize);
 
     // orderly state should be cleared because of the update of state reset and
     // state clear data

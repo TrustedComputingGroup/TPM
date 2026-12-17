@@ -9,11 +9,12 @@
 //  Return Type: TPM_RC
 //      TPM_RC_DISABLED             Clear command has been disabled
 TPM_RC
-TPM2_Clear(Clear_In* in  // IN: input parameter list
-)
+TPM2_Clear(Clear_In* in,    // IN: input parameter list
+           Clear_Out* out)  // OUT: Empty
 {
-    // Input parameter is not reference in command action
+    // Neither parameter is referenced in command action
     NOT_REFERENCED(in);
+    NOT_REFERENCED(out);
 
     // The command needs NV update.  Check if NV is available.
     // A TPM_RC_NV_UNAVAILABLE or TPM_RC_NV_RATE error may be returned at
@@ -29,11 +30,11 @@ TPM2_Clear(Clear_In* in  // IN: input parameter list
     // Internal Data Update
 
     // Reset storage hierarchy seed from RNG
-    CryptRandomGenerate(sizeof(gp.SPSeed.t.buffer), gp.SPSeed.t.buffer);
+    CryptoRand_Generate(sizeof(gp.SPSeed.t.buffer), gp.SPSeed.t.buffer);
 
     // Create new shProof and ehProof value from RNG
-    CryptRandomGenerate(sizeof(gp.shProof.t.buffer), gp.shProof.t.buffer);
-    CryptRandomGenerate(sizeof(gp.ehProof.t.buffer), gp.ehProof.t.buffer);
+    CryptoRand_Generate(sizeof(gp.shProof.t.buffer), gp.shProof.t.buffer);
+    CryptoRand_Generate(sizeof(gp.ehProof.t.buffer), gp.ehProof.t.buffer);
 
     // Enable storage and endorsement hierarchy
     gc.shEnable = gc.ehEnable = TRUE;

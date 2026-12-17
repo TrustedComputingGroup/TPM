@@ -35,17 +35,12 @@ _NORMAL_WARNING_LEVEL_
 #  include "CommandAttributes.h"
 #  include "CryptTest.h"
 
-#  ifndef MATH_LIB
-#    error MATH_LIB required
-#  endif
-#  include LIB_INCLUDE(TpmTo, MATH_LIB, Math)
+#  include "CryptoHash_Interface.h"
+#  include "CryptoRand_Interface.h"
+// A signing sequence over an ML-DSA key keeps a running ML-DSA state, so the
+// sequence object below needs the ML-DSA state type.
+#  include "CryptoMldsa_Interface.h"
 
-#  include "CryptHash.h"
-#  include "CryptSym.h"
-#  include "CryptRand.h"
-#  include "CryptEcc.h"
-#  include "CryptRsa.h"
-#  include "CryptTest.h"
 #  include "NV.h"
 #  include "tpm_public/ACT.h"
 
@@ -133,15 +128,11 @@ typedef struct
                                //        parent
     unsigned external : 1;     //17) SET when the object is loaded with
                                //    TPM2_LoadExternal();
+    unsigned signSeq : 1;      //18) SET when the object is a signing sequence
+                               //    object.
+    unsigned verifySeq : 1;    //19) SET when the object is a verifying sequence
+                               //    object.
 } OBJECT_ATTRIBUTES;
-
-#  if ALG_RSA
-// There is an overload of the sensitive.rsa.t.size field of a TPMT_SENSITIVE when an
-// RSA key is loaded. When the sensitive->sensitive contains an RSA key with all of
-// the CRT values, then the MSB of the size field will be set to indicate that the
-// buffer contains all 5 of the CRT private key values.
-#    define RSA_prime_flag 0x8000
-#  endif
 
 //*** OBJECT Structure
 // An OBJECT structure holds the object public, sensitive, and meta-data
@@ -153,7 +144,12 @@ typedef struct
 // code but those changes would be compatible with the reference
 // implementation.
 
-typedef struct OBJECT
+#  ifndef OBJECT_SLOT_ALIGN_STRUCT
+#    define OBJECT_SLOT_ALIGN_STRUCT struct
+#  endif
+
+// Object slots also hold sequence objects, so preserve crypto-state alignment.
+typedef OBJECT_SLOT_ALIGN_STRUCT OBJECT
 {
     // The attributes field is required to be first followed by the publicArea.
     // This allows the overlay of the object structure and a sequence structure
@@ -176,16 +172,29 @@ typedef struct OBJECT
                                       // the object.
 } OBJECT;
 
-//*** HASH_OBJECT Structure
-// This structure holds a hash sequence object or an event sequence object.
+#  include "CryptSigSequence.h"
+
+// 185TODO: Clean up the relationship between this type and OBJECT.
+// It's very strange to recycle "object" attributes for this non-object thing.
+// Given the relative size of PQ keys, it may not be sensible to have regular
+// objects and sequence objects share the same memory anyway.
+//
+//*** SEQUENCE_OBJECT Structure
+// This structure holds a hash sequence object, an event sequence object, an
+// HMAC/MAC sequence object, a signing sequence object, or a verification
+// sequence object.
 //
 // The first four components of this structure are manually set to be the same as
 // the first four components of the object structure. This prevents the object
 // from being inadvertently misused as sequence objects occupy the same memory as
 // a regular object. Object.c contains compile-time checks that the offsets are
 // what they are supposed to be.
-// NOTE: In a future version, this will probably be renamed as SEQUENCE_OBJECT
-typedef struct HASH_OBJECT
+//
+// At rest, a sequence object stores only the exported form of its sequence
+// state. Sequence operations rehydrate the state into an updatable stack copy,
+// update or complete it, and re-export it back into this structure if the
+// sequence remains open.
+typedef struct SEQUENCE_OBJECT
 {
     OBJECT_ATTRIBUTES attributes;        // The attributes of the HASH object
     TPMI_ALG_PUBLIC   type;              // algorithm
@@ -194,22 +203,30 @@ typedef struct HASH_OBJECT
 
     // The data below is unique to a sequence object
     TPM2B_AUTH auth;  // authorization for use of sequence
+
     union
     {
-        HASH_STATE hashState[HASH_COUNT];
-        HMAC_STATE hmacState;
+        // attributes.hashSeq == SET or
+        // attributes.eventSeq == SET
+        EXPORT_HASH_STATE hash[HASH_COUNT];
+        // TODO: Consider combining hmac into sign, because SIGNATURE_SEQUENCE
+        // already supports HMACs.
+        // attributes.hmacSeq == SET
+        EXPORT_HMAC_STATE hmac;
+        // attributes.signSeq == SET
+        EXPORTED_SIGNATURE_SEQUENCE sign;
+        // attributes.verifySeq == SET
+        EXPORTED_VERIFICATION_SEQUENCE verify;
     } state;
-} HASH_OBJECT;
-
-typedef BYTE HASH_OBJECT_BUFFER[sizeof(HASH_OBJECT)];
+} SEQUENCE_OBJECT;
 
 //*** ANY_OBJECT
 // This is the union for holding either a sequence object or a regular object
 // for ContextSave and ContextLoad.
 typedef union ANY_OBJECT
 {
-    OBJECT      entity;
-    HASH_OBJECT hash;
+    OBJECT          entity;
+    SEQUENCE_OBJECT sequence;
 } ANY_OBJECT;
 
 typedef BYTE ANY_OBJECT_BUFFER[sizeof(ANY_OBJECT)];
@@ -402,12 +419,14 @@ typedef struct PCR_POLICY
 #  endif
 
 //***PCR_AUTHVALUE
+#  if defined NUM_AUTHVALUE_PCR_GROUP && NUM_AUTHVALUE_PCR_GROUP > 0
 // This structure holds the PCR policies, one for each group of PCR controlled
 // by policy.
 typedef struct PCR_AUTH_VALUE
 {
     TPM2B_DIGEST auth[NUM_AUTHVALUE_PCR_GROUP];
 } PCR_AUTHVALUE;
+#  endif
 
 //**STARTUP_TYPE
 // This enumeration is the possible startup types. The type is determined
@@ -1138,24 +1157,24 @@ typedef struct COMMAND
 
 // TPM2B String constants used for KDFs.
 // actual definition in global.c
-extern const TPM2B* PRIMARY_OBJECT_CREATION;
-extern const TPM2B* CFB_KEY;
-extern const TPM2B* CONTEXT_KEY;
-extern const TPM2B* INTEGRITY_KEY;
-extern const TPM2B* SECRET_KEY;
-extern const TPM2B* HIERARCHY_PROOF_SECRET_LABEL;
-extern const TPM2B* HIERARCHY_SEED_SECRET_LABEL;
-extern const TPM2B* HIERARCHY_FW_SECRET_LABEL;
-extern const TPM2B* HIERARCHY_SVN_SECRET_LABEL;
-extern const TPM2B* SESSION_KEY;
-extern const TPM2B* STORAGE_KEY;
-extern const TPM2B* XOR_KEY;
-extern const TPM2B* COMMIT_STRING;
-extern const TPM2B* DUPLICATE_STRING;
-extern const TPM2B* IDENTITY_STRING;
-extern const TPM2B* OBFUSCATE_STRING;
+extern const TPM2B* const PRIMARY_OBJECT_CREATION;
+extern const TPM2B* const CFB_KEY;
+extern const TPM2B* const CONTEXT_KEY;
+extern const TPM2B* const INTEGRITY_KEY;
+extern const TPM2B* const SECRET_KEY;
+extern const TPM2B* const HIERARCHY_PROOF_SECRET_LABEL;
+extern const TPM2B* const HIERARCHY_SEED_SECRET_LABEL;
+extern const TPM2B* const HIERARCHY_FW_SECRET_LABEL;
+extern const TPM2B* const HIERARCHY_SVN_SECRET_LABEL;
+extern const TPM2B* const SESSION_KEY;
+extern const TPM2B* const STORAGE_KEY;
+extern const TPM2B* const XOR_KEY;
+extern const TPM2B* const COMMIT_STRING;
+extern const TPM2B* const DUPLICATE_STRING;
+extern const TPM2B* const IDENTITY_STRING;
+extern const TPM2B* const OBFUSCATE_STRING;
 #  if ENABLE_SELF_TESTS
-extern const TPM2B* OAEP_TEST_STRING;
+extern const TPM2B* const OAEP_TEST_STRING;
 #  endif  // ENABLE_SELF_TESTS
 
 //*****************************************************************************
@@ -1329,6 +1348,8 @@ EXTERN int s_freeSessionSlots;
 
 #  endif  // SESSION_C
 
+#  define ACTION_IO_BUFFER_UINT64_COUNT 1024
+
 //*****************************************************************************
 //*** From IoBuffers.c
 //*****************************************************************************
@@ -1339,10 +1360,10 @@ EXTERN int s_freeSessionSlots;
 // s_actionIoBuffer. The value of s_actionIoAllocation is the number of UINT64 values
 // allocated. It is used to set the pointer for the response structure. The command
 // dispatch code will marshal the response values into the final output buffer.
-EXTERN UINT64 s_actionIoBuffer[768];  // action I/O buffer
-EXTERN UINT32 s_actionIoAllocation;   // number of UIN64 allocated for the
-                                      // action input structure
-#  endif                              // IO_BUFFER_C
+EXTERN UINT64 s_actionIoBuffer[ACTION_IO_BUFFER_UINT64_COUNT];  // action I/O buffer
+EXTERN UINT32 s_actionIoAllocation;  // number of UIN64 allocated for the
+                                     // action input structure
+#  endif                             // IO_BUFFER_C
 
 //*****************************************************************************
 //*** From ACT_spt.c

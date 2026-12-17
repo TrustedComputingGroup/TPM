@@ -14,8 +14,6 @@
 #define PCR_SELECT_MIN    ((PLATFORM_PCR + 7) / 8)
 #define PCR_SELECT_MAX    ((IMPLEMENTATION_PCR + 7) / 8)
 #define MAX_ORDERLY_COUNT ((1 << ORDERLY_BITS) - 1)
-#define RSA_MAX_PRIME     (MAX_RSA_KEY_BYTES / 2)
-#define RSA_PRIVATE_SIZE  (RSA_MAX_PRIME * 5)
 
 // If CONTEXT_INTEGRITY_HASH_ALG is defined, then the vendor is using the old style
 // table. Otherwise, pick the "strongest" implemented hash algorithm as the context
@@ -137,7 +135,11 @@
 // This is updated to follow the requirement of P2 that the label not be larger
 // than 32 bytes.
 #ifndef LABEL_MAX_BUFFER
-#  define LABEL_MAX_BUFFER MIN(32, MAX(MAX_ECC_KEY_BYTES, MAX_DIGEST_SIZE))
+#  if ALG_ECC
+#    define LABEL_MAX_BUFFER MIN(32, MAX(MAX_ECC_KEY_BYTES, MAX_DIGEST_SIZE))
+#  else
+#    define LABEL_MAX_BUFFER MIN(32, MAX_DIGEST_SIZE)
+#  endif
 #endif
 
 // This bit is used to indicate that an authorization ticket expires on TPM Reset

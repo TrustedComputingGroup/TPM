@@ -603,18 +603,18 @@ static TPM2B_DIGEST* ComputeCpHash(COMMAND* command,  // IN: command parsing str
     cpHash = GetCpHashPointer(command, hashAlg);
     if(cpHash->t.size == 0)
     {
-        cpHash->t.size = CryptHashStart(&hashState, hashAlg);
+        cpHash->t.size = CryptoHash_HashStart(&hashState, hashAlg);
         //  Add commandCode.
-        CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), command->code);
+        CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), command->code);
         //  Add authNames for each of the handles.
         for(i = 0; i < command->handleNum; i++)
-            CryptDigestUpdate2B(&hashState,
-                                &EntityGetName(command->handles[i], &name)->b);
+            CryptoCommon_DigestUpdate2B(
+                &hashState, &EntityGetName(command->handles[i], &name)->b);
         //  Add the parameters.
-        CryptDigestUpdate(
+        CryptoHash_DigestUpdate(
             &hashState, command->parameterSize, command->parameterBuffer);
         //  Complete the hash.
-        CryptHashEnd2B(&hashState, &cpHash->b);
+        CryptoCommon_HashEnd2B(&hashState, &cpHash->b);
     }
     return cpHash;
 }
@@ -674,7 +674,7 @@ static BOOL CompareTemplateHash(COMMAND* command,  // IN: parsing structure
     if(size > pSize)
         return FALSE;
     // Hash the template data
-    tHash.t.size = CryptHashBlock(
+    tHash.t.size = CryptoCommon_HashBlock(
         session->authHashAlg, size, pBuffer, sizeof(tHash.t.buffer), tHash.t.buffer);
     return (MemoryEqual2B(&session->u1.templateHash.b, &tHash.b));
 }
@@ -691,13 +691,13 @@ BOOL CompareNameHash(COMMAND* command,  // IN: main parsing structure
     UINT32       i;
     TPM2B_NAME   name;
     //
-    nameHash.t.size = CryptHashStart(&hashState, session->authHashAlg);
+    nameHash.t.size = CryptoHash_HashStart(&hashState, session->authHashAlg);
     //  Add names.
     for(i = 0; i < command->handleNum; i++)
-        CryptDigestUpdate2B(&hashState,
-                            &EntityGetName(command->handles[i], &name)->b);
+        CryptoCommon_DigestUpdate2B(&hashState,
+                                    &EntityGetName(command->handles[i], &name)->b);
     //  Complete hash.
-    CryptHashEnd2B(&hashState, &nameHash.b);
+    CryptoCommon_HashEnd2B(&hashState, &nameHash.b);
     // and compare
     return MemoryEqual(
         session->u1.nameHash.t.buffer, nameHash.t.buffer, nameHash.t.size);
@@ -713,13 +713,14 @@ BOOL CompareParametersHash(COMMAND* command,  // IN: main parsing structure
     HASH_STATE   hashState;
     TPM2B_DIGEST pHash;
     //
-    pHash.t.size = CryptHashStart(&hashState, session->authHashAlg);
+    pHash.t.size = CryptoHash_HashStart(&hashState, session->authHashAlg);
     //  Add commandCode.
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), command->code);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), command->code);
     //  Add the parameters.
-    CryptDigestUpdate(&hashState, command->parameterSize, command->parameterBuffer);
+    CryptoHash_DigestUpdate(
+        &hashState, command->parameterSize, command->parameterBuffer);
     //  Complete hash.
-    CryptHashEnd2B(&hashState, &pHash.b);
+    CryptoCommon_HashEnd2B(&hashState, &pHash.b);
     // and compare
     return MemoryEqual2B(&session->u1.pHash.b, &pHash.b);
 }
@@ -742,40 +743,40 @@ BOOL CompareScKeyNameHash(
     // Compute secure channel key name hash
     // scKeyNameHash = hash(reqKeyName.size || reqKeyName.name || tpmKeyName.size || tpmKeyName.name)
     //  Start hash
-    scKeyNameHash.t.size = CryptHashStart(&hashState, session->authHashAlg);
+    scKeyNameHash.t.size = CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  Include reqKeyName if it needs to be checked, otherwise include Empty Buffer
     if(session->attributes.checkReqKey)
     {
         //  Add reqKeyName.size
-        CryptDigestUpdateInt(&hashState, sizeof(UINT16), reqKeyName->t.size);
+        CryptoCommon_DigestUpdateInt(&hashState, sizeof(UINT16), reqKeyName->t.size);
 
         //  Add reqKeyName.name
-        CryptDigestUpdate2B(&hashState, &reqKeyName->b);
+        CryptoCommon_DigestUpdate2B(&hashState, &reqKeyName->b);
     }
     else
     {
         //  Add zero size
-        CryptDigestUpdateInt(&hashState, sizeof(UINT16), zeroSize);
+        CryptoCommon_DigestUpdateInt(&hashState, sizeof(UINT16), zeroSize);
     }
 
     //  Include tpmKeyName if it needs to be checked, otherwise include Empty Buffer
     if(session->attributes.checkTpmKey)
     {
         //  Add tpmKeyName.size
-        CryptDigestUpdateInt(&hashState, sizeof(UINT16), tpmKeyName->t.size);
+        CryptoCommon_DigestUpdateInt(&hashState, sizeof(UINT16), tpmKeyName->t.size);
 
         //  Add tpmKeyName.name
-        CryptDigestUpdate2B(&hashState, &tpmKeyName->b);
+        CryptoCommon_DigestUpdate2B(&hashState, &tpmKeyName->b);
     }
     else
     {
         //  Add zero size
-        CryptDigestUpdateInt(&hashState, sizeof(UINT16), zeroSize);
+        CryptoCommon_DigestUpdateInt(&hashState, sizeof(UINT16), zeroSize);
     }
 
     //  Complete hash
-    CryptHashEnd2B(&hashState, &scKeyNameHash.b);
+    CryptoCommon_HashEnd2B(&hashState, &scKeyNameHash.b);
 
     // and compare
     return MemoryEqual(session->scKeyNameHash.t.buffer,
@@ -872,6 +873,7 @@ static TPM_RC ComputeCommandHMAC(
     TPM2B_KEY    key;
     BYTE         marshalBuffer[sizeof(TPMA_SESSION)];
     BYTE*        buffer;
+    INT32        bufferSize;
     UINT32       marshalSize;
     HMAC_STATE   hmacState;
     TPM2B_NONCE* nonceDecrypt;
@@ -941,24 +943,26 @@ static TPM_RC ComputeCommandHMAC(
         return TPM_RC_SUCCESS;
     }
     // Start HMAC
-    hmac->t.size = CryptHmacStart2B(&hmacState, session->authHashAlg, &key.b);
+    hmac->t.size = CryptoCommon_HmacStart2B(&hmacState, session->authHashAlg, &key.b);
 
     //  Add cpHash
-    CryptDigestUpdate2B(&hmacState.hashState,
-                        &ComputeCpHash(command, session->authHashAlg)->b);
+    CryptoCommon_DigestUpdate2B(&hmacState.hashState,
+                                &ComputeCpHash(command, session->authHashAlg)->b);
     //  Add nonces as required
-    CryptDigestUpdate2B(&hmacState.hashState, &s_nonceCaller[sessionIndex].b);
-    CryptDigestUpdate2B(&hmacState.hashState, &session->nonceTPM.b);
+    CryptoCommon_DigestUpdate2B(&hmacState.hashState, &s_nonceCaller[sessionIndex].b);
+    CryptoCommon_DigestUpdate2B(&hmacState.hashState, &session->nonceTPM.b);
     if(nonceDecrypt != NULL)
-        CryptDigestUpdate2B(&hmacState.hashState, &nonceDecrypt->b);
+        CryptoCommon_DigestUpdate2B(&hmacState.hashState, &nonceDecrypt->b);
     if(nonceEncrypt != NULL)
-        CryptDigestUpdate2B(&hmacState.hashState, &nonceEncrypt->b);
+        CryptoCommon_DigestUpdate2B(&hmacState.hashState, &nonceEncrypt->b);
     //  Add sessionAttributes
-    buffer      = marshalBuffer;
-    marshalSize = TPMA_SESSION_Marshal(&(s_attributes[sessionIndex]), &buffer, NULL);
-    CryptDigestUpdate(&hmacState.hashState, marshalSize, marshalBuffer);
+    buffer     = marshalBuffer;
+    bufferSize = sizeof(TPMA_SESSION);
+    TPMA_SESSION_Marshal(&(s_attributes[sessionIndex]), &buffer, &bufferSize);
+    marshalSize = sizeof(TPMA_SESSION);
+    CryptoHash_DigestUpdate(&hmacState.hashState, marshalSize, marshalBuffer);
     // Complete the HMAC computation
-    CryptHmacEnd2B(&hmacState, &hmac->b);
+    CryptoCommon_HmacEnd2B(&hmacState, &hmac->b);
 
     return TPM_RC_SUCCESS;
 }
@@ -1090,11 +1094,12 @@ static TPM_RC CheckPolicyAuthSession(
     // Check command locality.
     {
         BYTE  sessionLocality[sizeof(TPMA_LOCALITY)];
-        BYTE* buffer = sessionLocality;
+        BYTE* buffer     = sessionLocality;
+        INT32 bufferSize = sizeof(sessionLocality);
 
         // Get existing locality setting in canonical form
         sessionLocality[0] = 0;
-        TPMA_LOCALITY_Marshal(&session->commandLocality, &buffer, NULL);
+        TPMA_LOCALITY_Marshal(&session->commandLocality, &buffer, &bufferSize);
 
         // See if the locality has been set
         if(sessionLocality[0] != 0)
@@ -1492,7 +1497,9 @@ static TPM_RC CheckAuthSession(
     {
         // for non-policy session make sure that a policy session is not required
         if(IsPolicySessionRequired(command->index, sessionIndex))
+        {
             return TPM_RC_AUTH_TYPE;
+        }
         // The authValue must be available.
         // Note: The authValue is going to be "used" even if it is an EmptyAuth.
         // and the session is bound.
@@ -1751,12 +1758,13 @@ ParseSessionBuffer(COMMAND* command  // IN: the structure that contains
         }
         size = DecryptSize(command->index);
         pAssert_RC(command->parameterSize <= INT32_MAX);
-        result = CryptParameterDecryption(s_sessionHandles[s_decryptSessionIndex],
-                                          &s_nonceCaller[s_decryptSessionIndex].b,
-                                          command->parameterSize,
-                                          (UINT16)size,
-                                          &extraKey,
-                                          command->parameterBuffer);
+        result =
+            CryptoCommon_ParameterDecryption(s_sessionHandles[s_decryptSessionIndex],
+                                             &s_nonceCaller[s_decryptSessionIndex].b,
+                                             command->parameterSize,
+                                             (UINT16)size,
+                                             &extraKey,
+                                             command->parameterBuffer);
         if(result != TPM_RC_SUCCESS)
             return RcSafeAddToResult(result,
                                      TPM_RC_S + g_rcIndex[s_decryptSessionIndex]);
@@ -1826,15 +1834,15 @@ static TPM2B_DIGEST* ComputeRpHash(
         //   rpHash := hash(responseCode || commandCode || parameters)
 
         // Initiate hash creation.
-        rpHash->t.size = CryptHashStart(&hashState, hashAlg);
+        rpHash->t.size = CryptoHash_HashStart(&hashState, hashAlg);
 
         // Add hash constituents.
-        CryptDigestUpdateInt(&hashState, sizeof(TPM_RC), TPM_RC_SUCCESS);
-        CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), command->code);
-        CryptDigestUpdate(
+        CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_RC), TPM_RC_SUCCESS);
+        CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), command->code);
+        CryptoHash_DigestUpdate(
             &hashState, command->parameterSize, command->parameterBuffer);
         // Complete hash computation.
-        CryptHashEnd2B(&hashState, &rpHash->b);
+        CryptoCommon_HashEnd2B(&hashState, &rpHash->b);
     }
     return rpHash;
 }
@@ -1851,7 +1859,8 @@ static void InitAuditSession(SESSION* session  // session to be initialized
     session->attributes.isBound = CLEAR;
 
     // Size of the audit log is the size of session hash algorithm digest.
-    session->u2.auditDigest.t.size = CryptHashGetDigestSize(session->authHashAlg);
+    session->u2.auditDigest.t.size =
+        CryptoCommon_HashGetDigestSize(session->authHashAlg);
 
     // Set the original digest value to be 0.
     MemorySet(&session->u2.auditDigest.t.buffer, 0, session->u2.auditDigest.t.size);
@@ -1871,15 +1880,15 @@ static void UpdateAuditDigest(
 
     // digestNew :=  hash (digestOld || cpHash || rpHash)
     // Start hash computation.
-    digest->t.size = CryptHashStart(&hashState, hashAlg);
+    digest->t.size = CryptoHash_HashStart(&hashState, hashAlg);
     // Add old digest.
-    CryptDigestUpdate2B(&hashState, &digest->b);
+    CryptoCommon_DigestUpdate2B(&hashState, &digest->b);
     // Add cpHash
-    CryptDigestUpdate2B(&hashState, &cpHash->b);
+    CryptoCommon_DigestUpdate2B(&hashState, &cpHash->b);
     // Add rpHash
-    CryptDigestUpdate2B(&hashState, &rpHash->b);
+    CryptoCommon_DigestUpdate2B(&hashState, &rpHash->b);
     // Finalize the hash.
-    CryptHashEnd2B(&hashState, &digest->b);
+    CryptoCommon_HashEnd2B(&hashState, &digest->b);
 }
 
 //*** Audit()
@@ -1914,7 +1923,8 @@ static void CommandAudit(COMMAND* command  // IN:
     // the audit counter.
     if(gr.commandAuditDigest.t.size == 0)
     {
-        gr.commandAuditDigest.t.size = CryptHashGetDigestSize(gp.auditHashAlg);
+        gr.commandAuditDigest.t.size =
+            CryptoCommon_HashGetDigestSize(gp.auditHashAlg);
         MemorySet(gr.commandAuditDigest.t.buffer, 0, gr.commandAuditDigest.t.size);
 
         // Bump the counter and save its value to NV.
@@ -2040,6 +2050,7 @@ static void ComputeResponseHMAC(
     TPM2B_KEY     key;  // HMAC key
     BYTE          marshalBuffer[sizeof(TPMA_SESSION)];
     BYTE*         buffer;
+    INT32         bufferSize;
     UINT32        marshalSize;
     HMAC_STATE    hmacState;
     TPM2B_DIGEST* rpHash = ComputeRpHash(command, session->authHashAlg);
@@ -2073,20 +2084,22 @@ static void ComputeResponseHMAC(
         return;
     }
     // Start HMAC computation.
-    hmac->t.size = CryptHmacStart2B(&hmacState, session->authHashAlg, &key.b);
+    hmac->t.size = CryptoCommon_HmacStart2B(&hmacState, session->authHashAlg, &key.b);
 
     // Add hash components.
-    CryptDigestUpdate2B(&hmacState.hashState, &rpHash->b);
-    CryptDigestUpdate2B(&hmacState.hashState, &session->nonceTPM.b);
-    CryptDigestUpdate2B(&hmacState.hashState, &s_nonceCaller[sessionIndex].b);
+    CryptoCommon_DigestUpdate2B(&hmacState.hashState, &rpHash->b);
+    CryptoCommon_DigestUpdate2B(&hmacState.hashState, &session->nonceTPM.b);
+    CryptoCommon_DigestUpdate2B(&hmacState.hashState, &s_nonceCaller[sessionIndex].b);
 
     // Add session attributes.
-    buffer      = marshalBuffer;
-    marshalSize = TPMA_SESSION_Marshal(&s_attributes[sessionIndex], &buffer, NULL);
-    CryptDigestUpdate(&hmacState.hashState, marshalSize, marshalBuffer);
+    buffer     = marshalBuffer;
+    bufferSize = sizeof(TPMA_SESSION);
+    TPMA_SESSION_Marshal(&s_attributes[sessionIndex], &buffer, &bufferSize);
+    marshalSize = sizeof(TPMA_SESSION);
+    CryptoHash_DigestUpdate(&hmacState.hashState, marshalSize, marshalBuffer);
 
     // Finalize HMAC.
-    CryptHmacEnd2B(&hmacState, &hmac->b);
+    CryptoCommon_HmacEnd2B(&hmacState, &hmac->b);
 
     return;
 }
@@ -2153,7 +2166,7 @@ static void UpdateAllNonceTPM(COMMAND* command  // IN: controlling structure
             session = SessionGet(s_sessionHandles[i]);
             pAssert_VOID_OK(session != NULL);
             // Update nonceTPM in both internal session and response.
-            CryptRandomGenerate(session->nonceTPM.t.size, session->nonceTPM.t.buffer);
+            CryptoRand_Generate(session->nonceTPM.t.size, session->nonceTPM.t.buffer);
         }
     }
     return;
@@ -2173,6 +2186,11 @@ BuildResponseSession(COMMAND* command  // IN: structure that has relevant comman
 )
 {
     TPM_RC result = TPM_RC_SUCCESS;
+    // TODO: This really needs to be an input to this function.
+    // For now, we assume the response buffer is at least big enough to hold the sessions.
+    INT32 bufferSize =
+        command->sessionNum
+        * (2 * sizeof(UINT16) + 2 * sizeof(TPMU_HA) + sizeof(TPMA_SESSION));
 
     pAssert_RC(command->authSize == 0);
 
@@ -2215,12 +2233,12 @@ BuildResponseSession(COMMAND* command  // IN: structure that has relevant comman
             // input data is not well-formed, CryptParameterEncryption will
             // put the TPM into failure mode instead of allowing the out-of-
             // band write.
-            CryptParameterEncryption(s_sessionHandles[s_encryptSessionIndex],
-                                     &s_nonceCaller[s_encryptSessionIndex].b,
-                                     command->parameterSize,
-                                     (UINT16)size,
-                                     &extraKey,
-                                     command->parameterBuffer);
+            CryptoCommon_ParameterEncryption(s_sessionHandles[s_encryptSessionIndex],
+                                             &s_nonceCaller[s_encryptSessionIndex].b,
+                                             command->parameterSize,
+                                             (UINT16)size,
+                                             &extraKey,
+                                             command->parameterBuffer);
             if(_plat__InFailureMode())
             {
                 result = TPM_RC_FAILURE;
@@ -2249,7 +2267,7 @@ BuildResponseSession(COMMAND* command  // IN: structure that has relevant comman
         for(i = 0; i < command->sessionNum; i++)
         {
             TPM2B_NONCE* nonceTPM;
-            TPM2B_DIGEST responseAuth;
+            TPM2B_AUTH responseAuth;
             // Make sure that continueSession is SET on any Password session.
             // This makes it marginally easier for the management software
             // to keep track of the closed sessions.
@@ -2266,12 +2284,13 @@ BuildResponseSession(COMMAND* command  // IN: structure that has relevant comman
                 nonceTPM = BuildSingleResponseAuth(command, i, &responseAuth);
                 pAssert_RC(nonceTPM != NULL);
             }
-            command->authSize +=
-                TPM2B_NONCE_Marshal(nonceTPM, &command->responseBuffer, NULL);
-            command->authSize += TPMA_SESSION_Marshal(
-                &s_attributes[i], &command->responseBuffer, NULL);
-            command->authSize +=
-                TPM2B_DIGEST_Marshal(&responseAuth, &command->responseBuffer, NULL);
+            INT32 prevBufferSize = bufferSize;
+            TPM2B_NONCE_Marshal(nonceTPM, &command->responseBuffer, &bufferSize);
+            TPMA_SESSION_Marshal(
+                &s_attributes[i], &command->responseBuffer, &bufferSize);
+            TPM2B_AUTH_Marshal(
+                &responseAuth, &command->responseBuffer, &bufferSize);
+            command->authSize += (prevBufferSize - bufferSize);
             if(!IS_ATTRIBUTE(s_attributes[i], TPMA_SESSION, continueSession))
             {
                 SessionFlush(s_sessionHandles[i]);

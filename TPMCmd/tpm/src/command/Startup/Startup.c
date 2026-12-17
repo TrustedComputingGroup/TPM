@@ -16,12 +16,16 @@
 //                                  shutdown sequence
 
 TPM_RC
-TPM2_Startup(Startup_In* in  // IN: input parameter list
-)
+TPM2_Startup(Startup_In* in,    // IN: input parameter list
+             Startup_Out* out)  // OUT: Empty
 {
     STARTUP_TYPE startup;
     BYTE         locality = _plat__LocalityGet();
     BOOL         OK       = TRUE;
+    
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
+
     //
     // The command needs NV update.
     RETURN_IF_NV_IS_NOT_AVAILABLE;
@@ -106,7 +110,7 @@ TPM2_Startup(Startup_In* in  // IN: input parameter list
         startup = SU_RESET;
     // Startup for cryptographic library. Don't do this until after the orderly
     // state has been read in from NV.
-    OK = OK && CryptStartup(startup);
+    OK = OK && CryptoCommon_Startup(startup);
 
     // When the cryptographic library has been started, indicate that a TPM2_Startup
     // command has been received.

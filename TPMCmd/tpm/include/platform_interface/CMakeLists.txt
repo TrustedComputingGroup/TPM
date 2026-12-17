@@ -14,7 +14,11 @@ target_include_directories(${PROJECT_NAME}
 )
 
 # create install and export information for downstream projects to use
-install_and_export_config_targets(${PROJECT_NAME})
+install_and_export_config_targets(${PROJECT_NAME}
+    DEPENDS
+        TpmConfiguration
+        Tpm_Public_Headers
+)
 
 ##############################################################
 # BEGIN --- install the header files provided by this project.

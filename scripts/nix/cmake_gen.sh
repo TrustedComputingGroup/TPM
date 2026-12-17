@@ -46,7 +46,6 @@ CMAKE_GEN_OPTIONS="$CMAKE_GEN_OPTIONS_BASE --install-prefix $INSTALL_ROOT/parts"
 if [ "$DO_TPMLIB" -eq 1 ]; then
     if [ -d "$BUILD_ROOT" ]; then
         rm -rf "$BUILD_ROOT"
-        mkdir -p "$LOG_ROOT"
     fi
     SOURCE_DIR="TPMCmd/."
     CMAKE_BUILD_SUBDIR="tpmlib"
@@ -68,10 +67,12 @@ if [ "$DO_TESTS" -eq 1 ]; then
     CMAKE_BUILD_SUBDIR="tpm_tests"
 fi
 
+mkdir -p "$LOG_ROOT"
 cmake -B $BUILD_ROOT/$CMAKE_BUILD_SUBDIR -S $SOURCE_DIR $CMAKE_OPTS $CMAKE_GEN_OPTIONS 2>&1 | tee "$LOG_ROOT/gen_$CMAKE_BUILD_SUBDIR.log"
+CMAKE_STATUS=${PIPESTATUS[0]}
 echo "generated via:"
 echo "cmake -B $BUILD_ROOT/$CMAKE_BUILD_SUBDIR -S $SOURCE_DIR $CMAKE_OPTS $CMAKE_GEN_OPTIONS"
-if [ $? -ne 0 ]; then
+if [ "$CMAKE_STATUS" -ne 0 ]; then
     echo "configure failed"
     exit 1
 fi

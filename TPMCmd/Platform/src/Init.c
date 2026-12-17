@@ -4,7 +4,6 @@
 LIB_EXPORT void _plat__StartTpmInit(void)
 {
     // call platform reset functions, that have no TPM dependencies
-    // needs the failure change
     _plat_internal_resetFailureData();
 }
 

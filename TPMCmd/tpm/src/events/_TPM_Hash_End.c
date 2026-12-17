@@ -3,10 +3,10 @@
 // This function is called to process a _TPM_Hash_End indication.
 LIB_EXPORT BOOL _TPM_Hash_End(void)
 {
-    UINT32       i;
-    TPM2B_DIGEST digest;
-    HASH_OBJECT* hashObject;
-    TPMI_DH_PCR  pcrHandle;
+    UINT32           i;
+    TPM2B_DIGEST     digest;
+    SEQUENCE_OBJECT* sequenceObject;
+    TPMI_DH_PCR      pcrHandle;
 
     // If the DRTM handle is not being used, then either _TPM_Hash_Start has not
     // been called, _TPM_Hash_End was previously called, or some other command
@@ -19,9 +19,9 @@ LIB_EXPORT BOOL _TPM_Hash_End(void)
     }
 
     // Get DRTM sequence object
-    hashObject = (HASH_OBJECT*)HandleToObject(g_DRTMHandle);
-    pAssert_BOOL(hashObject != NULL);
-    pAssert_BOOL(hashObject->attributes.eventSeq);
+    sequenceObject = (SEQUENCE_OBJECT*)HandleToObject(g_DRTMHandle);
+    pAssert_BOOL(sequenceObject != NULL);
+    pAssert_BOOL(sequenceObject->attributes.eventSeq);
 
     // Is this _TPM_Hash_End after Startup or before
     if(TPMIsStarted())
@@ -48,13 +48,15 @@ LIB_EXPORT BOOL _TPM_Hash_End(void)
     // extend the H-CRTM data
     for(i = 0; i < HASH_COUNT; i++)
     {
-        TPMI_ALG_HASH hash = CryptHashGetAlgByIndex(i);
+        TPMI_ALG_HASH hash = CryptoHash_GetAlgByIndex(i);
+        HASH_STATE    hashState;
+        CryptoHash_ImportState(&hashState, &sequenceObject->state.hash[i]);
         // make sure that the PCR is implemented for this algorithm
-        if(PcrIsAllocated(pcrHandle, hashObject->state.hashState[i].hashAlg))
+        if(PcrIsAllocated(pcrHandle, hashState.hashAlg))
         {
             // Complete hash
-            digest.t.size = CryptHashGetDigestSize(hash);
-            CryptHashEnd2B(&hashObject->state.hashState[i], &digest.b);
+            digest.t.size = CryptoCommon_HashGetDigestSize(hash);
+            CryptoCommon_HashEnd2B(&hashState, &digest.b);
 
             PcrDrtm(pcrHandle, hash, &digest);
         }

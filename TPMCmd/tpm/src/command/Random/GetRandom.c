@@ -20,7 +20,7 @@ TPM2_GetRandom(GetRandom_In*  in,  // IN: input parameter list
     else
         out->randomBytes.t.size = in->bytesRequested;
 
-    CryptRandomGenerate(out->randomBytes.t.size, out->randomBytes.t.buffer);
+    CryptoRand_Generate(out->randomBytes.t.size, out->randomBytes.t.buffer);
 
     return TPM_RC_SUCCESS;
 }

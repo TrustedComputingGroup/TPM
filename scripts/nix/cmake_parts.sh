@@ -1,5 +1,7 @@
 #!/bin/bash
 
+set -e
+
 # configure, then build+install the TPM using CMake with
 # three build domains: Core Library; Platform; Simulator
 # pass D for debug, or N/blank for not

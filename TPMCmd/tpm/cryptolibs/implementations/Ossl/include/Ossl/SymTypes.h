@@ -1,0 +1,173 @@
+//** Introduction
+//
+// This header file is used to 'splice' the OpenSSL library into the TPM code.
+//
+// The support required of a library are a hash module, a block cipher module and
+// portions of a big number library.
+
+// All of the library-dependent headers should have the same guard to that only the
+// first one gets defined.
+#ifndef _CRYPTOLIBS_OSSL_SYMTYPES_H_
+#define _CRYPTOLIBS_OSSL_SYMTYPES_H_
+
+#define SYM_LIB_OSSL
+
+#include <openssl/aes.h>
+
+#if ALG_SM4
+// OpenSSL 3.0 or better is required.
+#  if OPENSSL_VERSION_NUMBER < 0x30000000L
+#    error Unsupported OpenSSL version. Please update to OpenSSL 3.0 or newer.
+#  endif  // OPENSSL_VERSION_NUMBER
+// OpenSSL SM3 support is required.
+#  if defined(OPENSSL_NO_SM4)
+#    error "Current version of OpenSSL doesn't support SM4"
+#  endif  // OPENSSL_NO_SM4
+#  include <openssl/sm4.h>
+#endif  // ALG_SM4
+
+#if ALG_CAMELLIA
+#  include <openssl/camellia.h>
+#endif
+
+#include <openssl/bn.h>
+#include <openssl/ossl_typ.h>
+
+//***************************************************************
+//** Links to the OpenSSL symmetric algorithms.
+//***************************************************************
+
+// The Crypt functions that call the block encryption function use the parameters
+// in the order:
+//  1) keySchedule
+//  2) in buffer
+//  3) out buffer
+// Since open SSL uses the order in encryptoCall_t above, need to swizzle the
+// values to the order required by the library.
+#define SWIZZLE(keySchedule, in, out) \
+    (const BYTE*)(in), (BYTE*)(out), (void*)(keySchedule)
+
+// Define the order of parameters to the library functions that do block encryption
+// and decryption.
+typedef void (*TpmCryptSetSymKeyCall_t)(const BYTE* in, BYTE* out, void* keySchedule);
+
+//***************************************************************
+//** Links to the OpenSSL AES code
+//***************************************************************
+// Macros to set up the encryption/decryption key schedules
+//
+// AES:
+#define TpmCryptSetEncryptKeyAES(key, keySizeInBits, schedule) \
+    AES_set_encrypt_key((key), (keySizeInBits), (tpmKeyScheduleAES*)(schedule))
+#define TpmCryptSetDecryptKeyAES(key, keySizeInBits, schedule) \
+    AES_set_decrypt_key((key), (keySizeInBits), (tpmKeyScheduleAES*)(schedule))
+
+// Macros to alias encryption calls to specific algorithms. This should be used
+// sparingly. Currently, only used by CryptSym.c and CryptRand.c
+//
+// When using these calls, to call the AES block encryption code, the caller
+// should use:
+//      TpmCryptEncryptAES(SWIZZLE(keySchedule, in, out));
+#define TpmCryptEncryptAES AES_encrypt
+#define TpmCryptDecryptAES AES_decrypt
+#define tpmKeyScheduleAES  AES_KEY
+
+//***************************************************************
+//** Links to the OpenSSL SM4 code
+//***************************************************************
+// Macros to set up the encryption/decryption key schedules
+#define TpmCryptSetEncryptKeySM4(key, keySizeInBits, schedule) \
+    SM4_set_key((key), (tpmKeyScheduleSM4*)(schedule))
+#define TpmCryptSetDecryptKeySM4(key, keySizeInBits, schedule) \
+    SM4_set_key((key), (tpmKeyScheduleSM4*)(schedule))
+
+// Macros to alias encryption calls to specific algorithms. This should be used
+// sparingly.
+#define TpmCryptEncryptSM4 SM4_encrypt
+#define TpmCryptDecryptSM4 SM4_decrypt
+#define tpmKeyScheduleSM4  SM4_KEY
+
+//***************************************************************
+//** Links to the OpenSSL CAMELLIA code
+//***************************************************************
+// Macros to set up the encryption/decryption key schedules
+#define TpmCryptSetEncryptKeyCAMELLIA(key, keySizeInBits, schedule) \
+    Camellia_set_key((key), (keySizeInBits), (tpmKeyScheduleCAMELLIA*)(schedule))
+#define TpmCryptSetDecryptKeyCAMELLIA(key, keySizeInBits, schedule) \
+    Camellia_set_key((key), (keySizeInBits), (tpmKeyScheduleCAMELLIA*)(schedule))
+
+// Macros to alias encryption calls to specific algorithms. This should be used
+// sparingly.
+#define TpmCryptEncryptCAMELLIA Camellia_encrypt
+#define TpmCryptDecryptCAMELLIA Camellia_decrypt
+#define tpmKeyScheduleCAMELLIA  CAMELLIA_KEY
+
+// Forward reference
+
+typedef union tpmCryptKeySchedule_t tpmCryptKeySchedule_t;
+
+#if ALG_AES
+#  define IF_IMPLEMENTED_AES(op) op(AES, aes)
+#else
+#  define IF_IMPLEMENTED_AES(op)
+#endif
+#if ALG_SM4
+#  define IF_IMPLEMENTED_SM4(op) op(SM4, sm4)
+#else
+#  define IF_IMPLEMENTED_SM4(op)
+#endif
+#if ALG_CAMELLIA
+#  define IF_IMPLEMENTED_CAMELLIA(op) op(CAMELLIA, camellia)
+#else
+#  define IF_IMPLEMENTED_CAMELLIA(op)
+#endif
+
+#define FOR_EACH_SYM(op)   \
+    IF_IMPLEMENTED_AES(op) \
+    IF_IMPLEMENTED_SM4(op) \
+    IF_IMPLEMENTED_CAMELLIA(op)
+
+// Macros for creating the key schedule union
+#define KEY_SCHEDULE(SYM, sym) tpmKeySchedule##SYM sym;
+typedef union tpmCryptKeySchedule_t
+{
+    FOR_EACH_SYM(KEY_SCHEDULE)
+
+#if SYMMETRIC_ALIGNMENT == 8
+    uint64_t alignment;
+#else
+    uint32_t alignment;
+#endif
+} tpmCryptKeySchedule_t;
+
+// Each block cipher within a library is expected to conform to the same calling
+// conventions with three parameters ('keySchedule', 'in', and 'out') in the same
+// order. That means that all algorithms would use the same order of the same
+// parameters. The code is written assuming the ('keySchedule', 'in', and 'out')
+// order. However, if the library uses a different order, the order can be changed
+// with a SWIZZLE macro that puts the parameters in the correct order.
+// Note that all algorithms have to use the same order and number of parameters
+// because the code to build the calling list is common for each call to encrypt
+// or decrypt with the algorithm chosen by setting a function pointer to select
+// the algorithm that is used.
+
+#define ENCRYPT(keySchedule, in, out) encrypt(SWIZZLE(keySchedule, in, out))
+
+#define DECRYPT(keySchedule, in, out) decrypt(SWIZZLE(keySchedule, in, out))
+
+// Note that the macros rely on 'encrypt' as local values in the
+// functions that use these macros. Those parameters are set by the macro that
+// set the key schedule to be used for the call.
+
+#define ENCRYPT_CASE(ALG, alg)                                            \
+    case TPM_ALG_##ALG:                                                   \
+        TpmCryptSetEncryptKey##ALG(key, keySizeInBits, &keySchedule.alg); \
+        encrypt = (TpmCryptSetSymKeyCall_t)TpmCryptEncrypt##ALG;          \
+        break;
+#define DECRYPT_CASE(ALG, alg)                                            \
+    case TPM_ALG_##ALG:                                                   \
+        TpmCryptSetDecryptKey##ALG(key, keySizeInBits, &keySchedule.alg); \
+        decrypt = (TpmCryptSetSymKeyCall_t)TpmCryptDecrypt##ALG;          \
+        break;
+
+#endif  // _CRYPTOLIBS_OSSL_SYMTYPES_H_

@@ -31,23 +31,26 @@ TPM2_MakeCredential(MakeCredential_In*  in,  // IN: input parameter list
     object = HandleToObject(in->handle);
     pAssert_RC(object != NULL);
 
-    // input key must be an asymmetric, restricted decryption key
+    // input key must be an asymmetric, restricted decryption key with a valid
+    // nameAlg
     // NOTE: Needs to be restricted to have a symmetric value.
-    if(!CryptIsAsymAlgorithm(object->publicArea.type)
+    if(!CryptoCommon_IsAsymAlgorithm(object->publicArea.type)
        || !IS_ATTRIBUTE(object->publicArea.objectAttributes, TPMA_OBJECT, decrypt)
-       || !IS_ATTRIBUTE(object->publicArea.objectAttributes, TPMA_OBJECT, restricted))
+       || !IS_ATTRIBUTE(object->publicArea.objectAttributes, TPMA_OBJECT, restricted)
+       || !CryptoHash_IsValidAlg(object->publicArea.nameAlg, FALSE))
         return TPM_RCS_TYPE + RC_MakeCredential_handle;
 
     // The credential information may not be larger than the digest size used for
     // the Name of the key associated with handle.
-    if(in->credential.t.size > CryptHashGetDigestSize(object->publicArea.nameAlg))
+    if(in->credential.t.size
+       > CryptoCommon_HashGetDigestSize(object->publicArea.nameAlg))
         return TPM_RCS_SIZE + RC_MakeCredential_credential;
 
     // Command Output
 
     // Make encrypt key and its associated secret structure.
     out->secret.t.size = sizeof(out->secret.t.secret);
-    result = CryptSecretEncrypt(object, IDENTITY_STRING, &data, &out->secret);
+    result = CryptoCommon_SecretEncrypt(object, IDENTITY_STRING, &data, &out->secret);
     if(result != TPM_RC_SUCCESS)
         return result;
 

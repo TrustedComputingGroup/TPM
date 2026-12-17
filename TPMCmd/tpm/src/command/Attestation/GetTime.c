@@ -26,9 +26,10 @@ TPM2_GetTime(GetTime_In*  in,  // IN: input parameter list
     TPMS_ATTEST timeInfo;
     OBJECT*     signObject = HandleToObject(in->signHandle);
     // Input Validation
-    if(!IsSigningObject(signObject))
+    // This command tolerates NULL signObject, returning a NULL signature below.
+    if(signObject != NULL && !IsSigningObject(signObject))
         return TPM_RCS_KEY + RC_GetTime_signHandle;
-    if(!CryptSelectSignScheme(signObject, &in->inScheme))
+    if(!SelectAttestSignScheme(signObject, &in->inScheme))
         return TPM_RCS_SCHEME + RC_GetTime_inScheme;
 
     // Command Output

@@ -42,11 +42,8 @@ BOOL PCRBelongsAuthGroup(TPMI_DH_PCR handle,     // IN: handle of PCR
     *groupIndex = 0;
 
 #if defined NUM_AUTHVALUE_PCR_GROUP && NUM_AUTHVALUE_PCR_GROUP > 0
-    // Platform specification determines to which authorization group a PCR belongs
-    // (if any). In this implementation, we assume there is only
-    // one authorization group which contains PCR[20-22].  If the platform
-    // specification requires differently, the implementation should be changed
-    // accordingly
+    // Platform specification determines to which authorization group a PCR
+    // belongs (if any).
     UINT32         pcr = handle - PCR_FIRST;
     PCR_Attributes currentPcrAttributes =
         _platPcr__GetPcrInitializationAttributes(pcr);
@@ -165,7 +162,7 @@ PCRGetAuthPolicy(TPMI_DH_PCR   handle,  // IN: PCR handle
                  TPM2B_DIGEST* policy   // OUT: policy of PCR
 )
 {
-#if defined NUM_AUTHVALUE_PCR_GROUP && NUM_AUTHVALUE_PCR_GROUP > 0
+#if defined NUM_POLICY_PCR_GROUP && NUM_POLICY_PCR_GROUP > 0
     UINT32 groupIndex;
 
     if(PCRBelongsPolicyGroup(handle, &groupIndex))
@@ -209,7 +206,7 @@ void PCRManufacture(void)
     for(gp.pcrAllocated.count = 0; gp.pcrAllocated.count < HASH_COUNT;
         gp.pcrAllocated.count++)
     {
-        TPM_ALG_ID currentBank  = CryptHashGetAlgByIndex(gp.pcrAllocated.count);
+        TPM_ALG_ID currentBank  = CryptoHash_GetAlgByIndex(gp.pcrAllocated.count);
         BOOL       isBankActive = _platPcr_IsPcrBankDefaultActive(currentBank);
 
         gp.pcrAllocated.pcrSelections[gp.pcrAllocated.count].hash = currentBank;
@@ -224,7 +221,7 @@ void PCRManufacture(void)
     }
 
     // Store the initial configuration to NV
-#if defined NUM_AUTHVALUE_PCR_GROUP && NUM_AUTHVALUE_PCR_GROUP > 0
+#if defined NUM_POLICY_PCR_GROUP && NUM_POLICY_PCR_GROUP > 0
     NV_SYNC_PERSISTENT(pcrPolicies);
 #endif
     NV_SYNC_PERSISTENT(pcrAllocated);
@@ -520,7 +517,7 @@ BOOL PCRStartup(STARTUP_TYPE type,     // IN: startup type
         {
             TPMI_ALG_HASH hash    = gp.pcrAllocated.pcrSelections[j].hash;
             BYTE*         pcrData = GetPcrPointer(hash, pcr);
-            UINT16        pcrSize = CryptHashGetDigestSize(hash);
+            UINT16        pcrSize = CryptoCommon_HashGetDigestSize(hash);
 
             if(pcrData != NULL)
             {
@@ -612,8 +609,8 @@ void PCRStateSave(TPM_SU type  // IN: startup type
 
             if(pcrData != NULL)
             {
-                pcrSize =
-                    CryptHashGetDigestSize(gp.pcrAllocated.pcrSelections[j].hash);
+                pcrSize = CryptoCommon_HashGetDigestSize(
+                    gp.pcrAllocated.pcrSelections[j].hash);
 
                 if(stateSaved == 1)
                 {
@@ -741,11 +738,11 @@ void PCRExtend(TPMI_DH_PCR   handle,  // IN: PCR handle to be extended
     // Extend PCR if it is allocated
     if(pcrData != NULL)
     {
-        pcrSize = CryptHashGetDigestSize(hash);
-        CryptHashStart(&hashState, hash);
-        CryptDigestUpdate(&hashState, pcrSize, pcrData);
-        CryptDigestUpdate(&hashState, size, data);
-        CryptHashEnd(&hashState, pcrSize, pcrData);
+        pcrSize = CryptoCommon_HashGetDigestSize(hash);
+        CryptoHash_HashStart(&hashState, hash);
+        CryptoHash_DigestUpdate(&hashState, pcrSize, pcrData);
+        CryptoHash_DigestUpdate(&hashState, size, data);
+        CryptoHash_HashEnd(&hashState, pcrSize, pcrData);
 
         // PCR has changed so update the pcrCounter if necessary
         PCRChanged(handle);
@@ -774,7 +771,7 @@ TPM_RC PCRComputeCurrentDigest(
     UINT32              i;
 
     // Initialize the hash
-    digest->t.size = CryptHashStart(&hashState, hashAlg);
+    digest->t.size = CryptoHash_HashStart(&hashState, hashAlg);
     pAssert_RC(digest->t.size > 0 && digest->t.size < UINT16_MAX);
 
     // Iterate through the list of PCR selection structures
@@ -785,7 +782,7 @@ TPM_RC PCRComputeCurrentDigest(
         FilterPcr(select);  // Clear out the bits for unimplemented PCR
 
         // Need the size of each digest
-        pcrSize = CryptHashGetDigestSize(selection->pcrSelections[i].hash);
+        pcrSize = CryptoCommon_HashGetDigestSize(selection->pcrSelections[i].hash);
 
         // Iterate through the selection
         for(pcr = 0; pcr < IMPLEMENTATION_PCR; pcr++)
@@ -795,12 +792,13 @@ TPM_RC PCRComputeCurrentDigest(
                 // Get pointer to the digest data for the bank
                 pcrData = GetPcrPointer(selection->pcrSelections[i].hash, pcr);
                 pAssert_RC(pcrData != NULL);
-                CryptDigestUpdate(&hashState, pcrSize, pcrData);  // add to digest
+                CryptoHash_DigestUpdate(
+                    &hashState, pcrSize, pcrData);  // add to digest
             }
         }
     }
     // Complete hash stack
-    CryptHashEnd2B(&hashState, &digest->b);
+    CryptoCommon_HashEnd2B(&hashState, &digest->b);
 
     return TPM_RC_SUCCESS;
 }
@@ -852,7 +850,7 @@ TPM_RC PCRRead(TPML_PCR_SELECTION* selection,  // IN/OUT: PCR selection (filtere
                 }
                 // Need the size of each digest
                 digest->digests[digest->count].t.size =
-                    CryptHashGetDigestSize(selection->pcrSelections[i].hash);
+                    CryptoCommon_HashGetDigestSize(selection->pcrSelections[i].hash);
 
                 // Get pointer to the digest data for the bank
                 pcrData = GetPcrPointer(selection->pcrSelections[i].hash, pcr);
@@ -939,7 +937,8 @@ PCRAllocate(TPML_PCR_SELECTION* allocate,      // IN: required allocation
     *sizeNeeded = 0;
     for(i = 0; i < newAllocate.count; i++)
     {
-        UINT32 digestSize = CryptHashGetDigestSize(newAllocate.pcrSelections[i].hash);
+        UINT32 digestSize =
+            CryptoCommon_HashGetDigestSize(newAllocate.pcrSelections[i].hash);
 #if defined(DRTM_PCR)
         // Make sure that we end up with at least one DRTM PCR
         pcrDrtm = pcrDrtm
@@ -1006,7 +1005,7 @@ void PCRSetValue(TPM_HANDLE handle,       // IN: the handle of the PCR to set
     // Iterate supported PCR bank algorithms to reset
     for(i = 0; i < HASH_COUNT; i++)
     {
-        hash = CryptHashGetAlgByIndex(i);
+        hash = CryptoHash_GetAlgByIndex(i);
         // Prevent runaway
         if(hash == TPM_ALG_NULL)
             break;
@@ -1018,7 +1017,7 @@ void PCRSetValue(TPM_HANDLE handle,       // IN: the handle of the PCR to set
         if(pcrData != NULL)
         {
             // And the size of the digest
-            digestSize = CryptHashGetDigestSize(hash);
+            digestSize = CryptoCommon_HashGetDigestSize(hash);
 
             // Set the LSO to the input value
             pcrData[digestSize - 1] = initialValue;
@@ -1054,8 +1053,8 @@ void PCRResetDynamics(void)
 
             if(pcrData != NULL)
             {
-                pcrSize =
-                    CryptHashGetDigestSize(gp.pcrAllocated.pcrSelections[i].hash);
+                pcrSize = CryptoCommon_HashGetDigestSize(
+                    gp.pcrAllocated.pcrSelections[i].hash);
 
                 // Reset PCR
                 // Any PCR can be reset by locality 4 should be reset to 0
@@ -1107,7 +1106,6 @@ static void PCRSetSelectBit(UINT32 pcr,    // IN: PCR number
 BOOL PCRGetProperty(TPM_PT_PCR property, TPMS_TAGGED_PCR_SELECT* select)
 {
     UINT32 pcr;
-    UINT32 groupIndex;
 
     select->tag = property;
     // Always set the bitmap to be the size of all PCR
@@ -1175,15 +1173,21 @@ BOOL PCRGetProperty(TPM_PT_PCR property, TPMS_TAGGED_PCR_SELECT* select)
                 break;
 #if defined NUM_POLICY_PCR_GROUP && NUM_POLICY_PCR_GROUP > 0
             case TPM_PT_PCR_POLICY:
+            {
+                UINT32 groupIndex;
                 if(PCRBelongsPolicyGroup(pcr + PCR_FIRST, &groupIndex))
                     PCRSetSelectBit(pcr, select->pcrSelect);
                 break;
+            }
 #endif
 #if defined NUM_AUTHVALUE_PCR_GROUP && NUM_AUTHVALUE_PCR_GROUP > 0
             case TPM_PT_PCR_AUTH:
+            {
+                UINT32 groupIndex;
                 if(PCRBelongsAuthGroup(pcr + PCR_FIRST, &groupIndex))
                     PCRSetSelectBit(pcr, select->pcrSelect);
                 break;
+            }
 #endif
 #if ENABLE_PCR_NO_INCREMENT == YES
             case TPM_PT_PCR_NO_INCREMENT:
@@ -1226,16 +1230,18 @@ PCRCapGetProperties(TPM_PT_PCR property,  // IN: the starting PCR property
     // value would never be less than TPM_PT_PCR_FIRST
     MUST_BE(TPM_PT_PCR_FIRST == 0);
 
-    // Iterate PCR properties. TPM_PT_PCR_LAST is the index of the last property
-    // implemented on the TPM.
+    // Iterate PCR properties. TPM_PT_PCR_LAST is the highest property that may
+    // be implemented on the TPM.
     for(i = property; i <= TPM_PT_PCR_LAST; i++)
     {
+        TPMS_TAGGED_PCR_SELECT pcrProperty;
+        if(!PCRGetProperty(i, &pcrProperty))
+            continue;
+
         if(select->count < count)
         {
             // If we have not filled up the return list, add more properties to it
-            if(PCRGetProperty(i, &select->pcrProperty[select->count]))
-                // only increment if the property is implemented
-                select->count++;
+            select->pcrProperty[select->count++] = pcrProperty;
         }
         else
         {

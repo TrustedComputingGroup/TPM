@@ -23,14 +23,21 @@ TPM2_Certify(Certify_In*  in,  // IN: input parameter list
     OBJECT*     signObject      = HandleToObject(in->signHandle);
     OBJECT*     certifiedObject = HandleToObject(in->objectHandle);
     // Input validation
-    if(!IsSigningObject(signObject))
+    // This command tolerates NULL signObject, returning a NULL signature below.
+    if(signObject != NULL && !IsSigningObject(signObject))
+    {
         return TPM_RCS_KEY + RC_Certify_signHandle;
-    if(!CryptSelectSignScheme(signObject, &in->inScheme))
+    }
+    if(!SelectAttestSignScheme(signObject, &in->inScheme))
+    {
         return TPM_RCS_SCHEME + RC_Certify_inScheme;
+    }
 
     // Cannot certify a sequence object
     if(ObjectIsSequence(certifiedObject))
+    {
         return TPM_RCS_TYPE + RC_Certify_objectHandle;
+    }
 
     // Command Output
     // Filling in attest information
@@ -47,10 +54,14 @@ TPM2_Certify(Certify_In*  in,  // IN: input parameter list
 
     // When using an anonymous signing scheme, need to set the qualified Name to the
     // empty buffer to avoid correlation between keys
-    if(CryptIsSchemeAnonymous(in->inScheme.scheme))
+    if(CryptoCommon_IsSchemeAnonymous(in->inScheme.scheme))
+    {
         certifyInfo.attested.certify.qualifiedName.t.size = 0;
+    }
     else
+    {
         certifyInfo.attested.certify.qualifiedName = certifiedObject->qualifiedName;
+    }
 
     // Sign attestation structure.  A NULL signature will be returned if
     // signHandle is TPM_RH_NULL.  A TPM_RC_NV_UNAVAILABLE, TPM_RC_NV_RATE,

@@ -29,7 +29,7 @@ const char* s_NvFilePath = "NVChip";
 static int NvFileOpen(const char* mode)
 {
     // Try to open an exist NVChip file for read/write
-#  if defined _MSC_VER && 1
+#  if defined _MSC_VER
     if(fopen_s(&s_NvFile, s_NvFilePath, mode) != 0)
     {
         s_NvFile = NULL;
@@ -347,7 +347,7 @@ LIB_EXPORT int _plat__NvCommit(void)
 //***_plat__TearDown
 // notify platform that TPM_TearDown was called so platform can cleanup or
 // zeroize anything in the Platform.  This should zeroize NV as well.
-LIB_EXPORT void _plat__TearDown()
+LIB_EXPORT void _plat__TearDown(void)
 {
 #if FILE_BACKED_NV
     // remove(s_NvFilePath);

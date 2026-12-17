@@ -1,0 +1,171 @@
+// This is the interface expected of the RSA Crypto Library. The RSA functions
+// are called through these functions which are implemented as one-line thunks
+// to the implemented RSA Cryptolib in CryptRsa_Thunks.c that call the
+// respective IMPL functions that are defined by the actual RSA CryptoLib being
+// used
+
+#ifndef _CRYPTOLIBS_RSA_INTERFACE_H_
+#define _CRYPTOLIBS_RSA_INTERFACE_H_
+
+#include "CryptoRand_Interface.h"
+
+#if ALG_RSA
+// Types relied upon by this interface are expected to be defined in an
+// crypto-implementation-specific header file called "${RSA_LIB}/RsaTypes.h"
+#  ifndef RSA_LIB
+#    error RSA_LIB required
+#  endif
+#  include LIB_INCLUDE(RSA_LIB, RsaTypes.h)
+
+// There are currently no RSA-specific types that need to be defined by the crypto
+// backend. Instead, the crypto backend must signal the size of an internal RSA private key
+// (after expansion from the TPM wire format).
+#  ifndef RSA_PRIVATE_SIZE
+#    error RSA_PRIVATE_SIZE not defined
+#  endif
+// A backend that sets RSA_INTERNAL_PRIVATE to YES indicates that a
+// TPM2B_PRIVATE_KEY_RSA (which on-the-wire is the format specified
+// in the TPM specification) may sometimes be an expanded size and need to be
+// canonicalized before serialization.
+MUST_BE_0_OR_1(RSA_INTERNAL_PRIVATE);
+
+// Underlying declarations that all implementations must support
+
+//*** CryptoRsa_LibInit()
+// Function called at _TPM_Init().
+LIB_EXPORT BOOL CryptoRsa_LibInit(void);
+
+//*** CryptoRsa_LibStartup()
+// Function called at TPM2_Startup()
+LIB_EXPORT BOOL CryptoRsa_LibStartup(void);
+
+//*** CryptoRsa_LibSimulationEnd()
+// (Simulator-only) This function is called when the simulator shuts down.
+LIB_EXPORT void CryptoRsa_LibSimulationEnd(void);
+
+//*** CryptoRsa_GetPssSaltSize()
+// This function computes the salt size used in PSS.
+INT16 CryptoRsa_GetPssSaltSize(INT16 hashSize, INT16 outSize);
+
+//*** CryptoRsa_Encrypt()
+// This is the entry point for encryption using RSA. Encryption is
+// use of the public exponent. The padding parameter determines what
+// padding will be used.
+//
+// The 'cOutSize' parameter must be at least as large as the size of the key.
+//
+// If the padding is RSA_PAD_NONE, 'dIn' is treated as a number. It must be
+// lower in value than the key modulus.
+// NOTE: If dIn has fewer bytes than cOut, then we don't add low-order zeros to
+//       dIn to make it the size of the RSA key for the call to RSAEP. This is
+//       because the high order bytes of dIn might have a numeric value that is
+//       greater than the value of the key modulus. If this had low-order zeros
+//       added, it would have a numeric value larger than the modulus even though
+//       it started out with a lower numeric value.
+//
+//  Return Type: TPM_RC
+//      TPM_RC_VALUE     'cOutSize' is too small (must be the size
+//                        of the modulus)
+//      TPM_RC_SCHEME    'padType' is not a supported scheme
+//
+LIB_EXPORT TPM_RC CryptoRsa_Encrypt(
+    TPM2B_PUBLIC_KEY_RSA* cOut,    // OUT: the encrypted data
+    TPM2B*                dIn,     // IN: the data to encrypt
+    OBJECT*               key,     // IN: the key used for encryption
+    TPMT_RSA_DECRYPT*     scheme,  // IN: the type of padding and hash
+                                   //     if needed
+    const TPM2B* label,            // IN: in case it is needed
+    RAND_STATE*  rand              // IN: random number generator
+                                   //     state (mostly for testing)
+);
+
+//*** CryptoRsa_Decrypt()
+// This is the entry point for decryption using RSA. Decryption is
+// use of the private exponent. The 'padType' parameter determines what
+// padding was used.
+//
+//  Return Type: TPM_RC
+//      TPM_RC_SIZE        'cInSize' is not the same as the size of the public
+//                          modulus of 'key'; or numeric value of the encrypted
+//                          data is greater than the modulus
+//      TPM_RC_VALUE       'dOutSize' is not large enough for the result
+//      TPM_RC_SCHEME      'padType' is not supported
+//
+LIB_EXPORT TPM_RC CryptoRsa_Decrypt(
+    TPM2B*            dOut,    // OUT: the decrypted data
+    TPM2B*            cIn,     // IN: the data to decrypt
+    OBJECT*           key,     // IN: the key to use for decryption
+    TPMT_RSA_DECRYPT* scheme,  // IN: the padding scheme
+    const TPM2B*      label    // IN: in case it is needed for the scheme
+);
+
+//*** CryptoRsa_Sign()
+// This function is used to generate an RSA signature of the type indicated in
+// 'scheme'.
+//
+//  Return Type: TPM_RC
+//      TPM_RC_SCHEME       'scheme' or 'hashAlg' are not supported
+//      TPM_RC_VALUE        'hInSize' does not match 'hashAlg' (for RSASSA)
+//
+LIB_EXPORT TPM_RC CryptoRsa_Sign(TPMT_SIGNATURE* sigOut,
+                                 OBJECT*         key,  // IN: key to use
+                                 TPM2B_DIGEST*   hIn,  // IN: the digest to sign
+                                 RAND_STATE* rand  // IN: the random number generator
+                                                   //      to use (mostly for testing)
+);
+
+//*** CryptoRsa_ValidateSignature()
+// This function is used to validate an RSA signature. If the signature is valid
+// TPM_RC_SUCCESS is returned. If the signature is not valid, TPM_RC_SIGNATURE is
+// returned. Other return codes indicate either parameter problems or fatal errors.
+//
+//  Return Type: TPM_RC
+//      TPM_RC_SIGNATURE    the signature does not check
+//      TPM_RC_SCHEME       unsupported scheme or hash algorithm
+//
+LIB_EXPORT TPM_RC CryptoRsa_ValidateSignature(
+    TPMT_SIGNATURE* sig,    // IN: signature
+    OBJECT*         key,    // IN: public modulus
+    TPM2B_DIGEST*   digest  // IN: The digest being validated
+);
+
+//*** CryptoRsa_GenerateKey()
+// Generate an RSA key from a provided seed
+//  Return Type: TPM_RC
+//      TPM_RC_CANCELED     operation was canceled
+//      TPM_RC_RANGE        public exponent is not supported
+//      TPM_RC_VALUE        could not find a prime using the provided parameters
+LIB_EXPORT TPM_RC CryptoRsa_GenerateKey(
+    TPMT_PUBLIC*    publicArea,
+    TPMT_SENSITIVE* sensitive,
+    RAND_STATE*     rand  // IN: if not NULL, the deterministic
+                          //     RNG state
+);
+
+//*** CryptoRsa_LoadPrivateExponent()
+// Validate that the sensitive area holds one prime factor that binds to the
+// public modulus, and optionally expand the private key (e.g., expanding
+// TPM2B_PRIVATE_KEY_RSA to store CRT parameters, see RSA_INTERNAL_PRIVATE).
+//  Return Type: TPM_RC
+//      TPM_RC_BINDING      public and private parts of 'rsaKey' are not matched
+TPM_RC
+CryptoRsa_LoadPrivateExponent(TPMT_PUBLIC* publicArea, TPMT_SENSITIVE* sensitive);
+
+#  if RSA_INTERNAL_PRIVATE
+//*** CryptoRsa_CanonicalizePrivate()
+// Canonicalizes an expanded RsaRef private key back to the single prime P in
+// place so external serialization emits the wire-format TPM2B_PRIVATE_KEY_RSA.
+// This is only needed for RSA backends that sometimes inflate an "expanded"
+// form of the private key internally when needed.
+//  Return Type: TPM_RC
+//      TPM_RC_SUCCESS      private key is now in TPM 2.0 specification wire format
+//      TPM_RC_BINDING      private key size does not match publicArea modulus
+TPM_RC CryptoRsa_CanonicalizePrivate(
+    TPMT_PUBLIC*           publicArea,  // IN: Public area of the key
+    TPM2B_PRIVATE_KEY_RSA* privateKey  // IN/OUT: Private key to canonicalize in-place
+);
+#  endif  // RSA_INTERNAL_PRIVATE
+
+#endif  // ALG_RSA
+
+#endif  // _CRYPTOLIBS_RSA_INTERFACE_H_

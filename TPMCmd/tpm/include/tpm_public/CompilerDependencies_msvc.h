@@ -38,12 +38,6 @@
 #  include <sal.h>
 #endif
 
-// #  ifdef _WIN64
-// #    define _INTPTR 2
-// #  else
-// #    define _INTPTR 1
-// #  endif
-
 #define NOT_REFERENCED(x) ((void)(x))
 
 // Lower the compiler error warning for system include
@@ -54,11 +48,10 @@
 // Restore the compiler warning level
 #define _NORMAL_WARNING_LEVEL_ __pragma(warning(pop))
 
-#ifdef TPM_STATIC_ASSERT
-#  error TPM_STATIC_ASSERT already defined
-#endif
+#define PACKED_ENUM_BEGIN __pragma(pack(push, 1)) enum
+#define PACKED_ENUM_END   ; __pragma(pack(pop))
 
-// MSVC: failure results in error C2118: negative subscript error
-#define TPM_STATIC_ASSERT(e) typedef char __C_ASSERT__[(e) ? 1 : -1]
+#define PACKED_STRUCT_BEGIN __pragma(pack(push, 1)) struct
+#define PACKED_STRUCT_END   ; __pragma(pack(pop))
 
 #endif  // _COMPILER_DEPENDENCIES_MSVC_H_

@@ -1,6 +1,9 @@
 #include "Tpm.h"
 
-#if SEC_CHANNEL_SUPPORT
+// Note: The placeholder SPDM key in this file is based on ECC and SHA384.
+// If SEC_CHANNEL_SUPPORT is needed without enabling those algorithms, the
+// "dummy_reqKey" will have to be changed.
+#if SEC_CHANNEL_SUPPORT && ALG_ECC && ALG_SHA384
 
 // clang format turns this into one byte per line?! don't format this array.
 // clang-format off
@@ -115,4 +118,4 @@ BOOL IsSpdmSessionActive(
 
     return TRUE;
 }
-#endif  // SEC_CHANNEL_SUPPORT
+#endif  // SEC_CHANNEL_SUPPORT && ALG_ECC && ALG_SHA384

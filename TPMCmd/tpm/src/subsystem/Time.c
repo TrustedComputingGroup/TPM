@@ -29,7 +29,7 @@ void TimePowerOn(void)
 static void TimeNewEpoch(void)
 {
 #if CLOCK_STOPS
-    CryptRandomGenerate(sizeof(CLOCK_NONCE), (BYTE*)&g_timeEpoch);
+    CryptoRand_Generate(sizeof(CLOCK_NONCE), (BYTE*)&g_timeEpoch);
 #else
     // if the epoch is kept in NV, update it.
     gp.timeEpoch++;
@@ -191,13 +191,15 @@ TimeGetMarshaled(TIME_INFO* dataBuffer  // OUT: result buffer
 )
 {
     TPMS_TIME_INFO timeInfo;
+    INT32          bufferSize = sizeof(TIME_INFO);
 
     // Fill TPMS_TIME_INFO structure
     timeInfo.time = g_time;
     TimeFillInfo(&timeInfo.clockInfo);
 
     // Marshal TPMS_TIME_INFO to canonical form
-    return TPMS_TIME_INFO_Marshal(&timeInfo, (BYTE**)&dataBuffer, NULL);
+    TPMS_TIME_INFO_Marshal(&timeInfo, (BYTE**)&dataBuffer, &bufferSize);
+    return (UINT16)(sizeof(TIME_INFO) - bufferSize);
 }
 
 //*** TimeFillInfo

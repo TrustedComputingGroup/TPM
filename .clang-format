@@ -70,6 +70,8 @@ SpacesInConditionalStatement: false
 # shows false to be most consistent with existing TPM code by
 # about 2-to-1
 SpaceBeforeParens: false
+Macros:
+  - OBJECT_SLOT_ALIGN_STRUCT=struct
 StatementMacros:
   - _Acquires_exclusive_lock_
   - _Acquires_lock_
@@ -92,8 +94,8 @@ StatementMacros:
 TabWidth: 4
 TypenameMacros:
   - BN_STRUCT_DEF
-DeriveLineEnding: false
-UseCRLF:         false
+LineEnding: LF
+InsertNewlineAtEOF: true
 UseTab:          Never
 WhitespaceSensitiveMacros:
   - STRINGIZE

@@ -15,16 +15,15 @@
 //                          match 'approvedPolicy'; or 'checkTicket' doesn't match
 //                          the provided values
 TPM_RC
-TPM2_PolicyAuthorize(PolicyAuthorize_In* in  // IN: input parameter list
-)
+TPM2_PolicyAuthorize(PolicyAuthorize_In*  in,   // IN: input parameter list
+                     PolicyAuthorize_Out* out)  // OUT: Empty
 {
-    TPM_RC           result = TPM_RC_SUCCESS;
-    SESSION*         session;
-    TPM2B_DIGEST     authHash;
-    HASH_STATE       hashState;
-    TPMT_TK_VERIFIED ticket;
-    TPM_ALG_ID       hashAlg;
-    UINT16           digestSize;
+    SESSION*   session;
+    TPM_ALG_ID hashAlg;
+    UINT16     digestSize;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -42,10 +41,10 @@ TPM2_PolicyAuthorize(PolicyAuthorize_In* in  // IN: input parameter list
 
     // 'keySign' parameter needs to use a supported hash algorithm, otherwise
     // can't tell how large the digest should be
-    if(!CryptHashIsValidAlg(hashAlg, FALSE))
+    if(!CryptoHash_IsValidAlg(hashAlg, FALSE))
         return TPM_RCS_HASH + RC_PolicyAuthorize_keySign;
 
-    digestSize = CryptHashGetDigestSize(hashAlg);
+    digestSize = CryptoCommon_HashGetDigestSize(hashAlg);
     if(digestSize != (in->keySign.t.size - 2))
         return TPM_RCS_SIZE + RC_PolicyAuthorize_keySign;
 
@@ -57,29 +56,10 @@ TPM2_PolicyAuthorize(PolicyAuthorize_In* in  // IN: input parameter list
         if(!MemoryEqual2B(&session->u2.policyDigest.b, &in->approvedPolicy.b))
             return TPM_RCS_VALUE + RC_PolicyAuthorize_approvedPolicy;
 
-        // Validate ticket TPMT_TK_VERIFIED
-        // Compute aHash.  The authorizing object sign a digest
-        //  aHash := hash(approvedPolicy || policyRef).
-        // Start hash
-        authHash.t.size = CryptHashStart(&hashState, hashAlg);
-
-        // add approvedPolicy
-        CryptDigestUpdate2B(&hashState, &in->approvedPolicy.b);
-
-        // add policyRef
-        CryptDigestUpdate2B(&hashState, &in->policyRef.b);
-
-        // complete hash
-        CryptHashEnd2B(&hashState, &authHash.b);
-
-        // re-compute TPMT_TK_VERIFIED
-        result = TicketComputeVerified(
-            in->checkTicket.hierarchy, &authHash, &in->keySign, &ticket);
-        if(result != TPM_RC_SUCCESS)
-            return result;
-
-        // Compare ticket digest.  If not match, return error
-        if(!MemoryEqual2B(&in->checkTicket.digest.b, &ticket.digest.b))
+        if(!CryptoCommon_TicketVerify(&in->approvedPolicy.b,
+                                      &in->policyRef.b,
+                                      &in->keySign,
+                                      &in->checkTicket))
             return TPM_RCS_VALUE + RC_PolicyAuthorize_checkTicket;
     }
 

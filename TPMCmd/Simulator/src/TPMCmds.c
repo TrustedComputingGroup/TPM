@@ -13,11 +13,19 @@
 #define DEFAULT_TPM_PORT 2321
 
 // Information about command line arguments (does not include program name)
-static uint32_t     s_ArgsMask = 0;  // Bit mask of unmatched command line args
-static int          s_Argc     = 0;
-static const char** s_Argv     = NULL;
+static uint32_t     s_ArgsMask       = 0;  // Bit mask of unmatched command line args
+static int          s_Argc           = 0;
+static const char** s_Argv           = NULL;
+static bool         s_SimulatorQuiet = false;
 
 //** Functions
+
+//*** Simulator_IsQuiet()
+// Returns true if informational logging should be suppressed.
+bool Simulator_IsQuiet(void)
+{
+    return s_SimulatorQuiet;
+}
 
 #if DEBUG
 //*** Assert()
@@ -52,8 +60,9 @@ static void Usage(const char* programName)
             "   -m (--manufacture) - forces NV state of the TPM simulator to be "
             "(re)manufactured\n"
             "   -p (--pick_ports) - choose the next available TCP ports "
-            "automatically "
-            "if PortNum is not available\n",
+            "automatically if PortNum is not available\n"
+            "   -q (--quiet) - suppress informational logging (errors are "
+            "still printed)\n",
             programName,
             DEFAULT_TPM_PORT);
     exit(1);
@@ -162,12 +171,11 @@ static void CmdLineParser_Done(const char* programName)
 }
 
 #if CRYPTO_LIB_REPORTING
-void ReportCryptoLibs()
+static void ReportCryptoLibs(void)
 {
     _CRYPTO_IMPL_DESCRIPTION sym, hash, math = {0};
     _crypto_GetSymImpl(&sym);
     _crypto_GetHashImpl(&hash);
-    _crypto_GetMathImpl(&math);
     printf("Crypto implementation information:\n");
     printf("  Symmetric:   %s (%s)\n", sym.name, sym.version);
     printf("  Hashing:     %s (%s)\n", hash.name, hash.version);
@@ -201,6 +209,14 @@ int main(int argc, char* argv[])
         {
             pick_ports = true;
         }
+        if(CmdLineParser_IsOptPresent("quiet", "q"))
+        {
+            s_SimulatorQuiet = true;
+#if ENABLE_TPM_DEBUG_PRINT
+            // Also tell the simulated TPM's platform layer to be quiet.
+            _plat_debug_set_quiet(1);
+#endif
+        }
         if(CmdLineParser_More())
         {
             int i;
@@ -226,17 +242,28 @@ int main(int argc, char* argv[])
     }
 
 #if CRYPTO_LIB_REPORTING
-    ReportCryptoLibs();
+    if(!Simulator_IsQuiet())
+    {
+        ReportCryptoLibs();
+    }
 #endif  // CRYPTO_LIB_REPORTING
 
-    printf("LIBRARY_COMPATIBILITY_CHECK is %s\n",
-           (LIBRARY_COMPATIBILITY_CHECK ? "ON" : "OFF"));
+    if(!Simulator_IsQuiet())
+    {
+        printf("LIBRARY_COMPATIBILITY_CHECK is %s\n",
+               (LIBRARY_COMPATIBILITY_CHECK ? "ON" : "OFF"));
+    }
+
     // Enable NV memory
     _plat__NVEnable(NULL, 0);
 
     if(manufacture || _plat__NVNeedsManufacture())
     {
-        printf("Manufacturing NV state...\n");
+        if(!Simulator_IsQuiet())
+        {
+            printf("Manufacturing NV state...\n");
+        }
+
         if(TPM_Manufacture(MANUF_FIRST_TIME) != MANUF_OK)
         {
             // if the manufacture didn't work, then make sure that the NV file doesn't

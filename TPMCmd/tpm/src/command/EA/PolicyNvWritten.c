@@ -9,12 +9,15 @@
 //      TPM_RC_VALUE         a conflicting request for the attribute has
 //                           already been processed
 TPM_RC
-TPM2_PolicyNvWritten(PolicyNvWritten_In* in  // IN: input parameter list
-)
+TPM2_PolicyNvWritten(PolicyNvWritten_In* in,    // IN: input parameter list
+                     PolicyNvWritten_Out* out)  // OUT: Empty
 {
     SESSION*   session;
     TPM_CC     commandCode = TPM_CC_PolicyNvWritten;
     HASH_STATE hashState;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -40,19 +43,19 @@ TPM2_PolicyNvWritten(PolicyNvWritten_In* in  // IN: input parameter list
     // policyDigestnew = hash(policyDigestold || TPM_CC_PolicyNvWritten
     //                          || writtenSet)
     // Start hash
-    CryptHashStart(&hashState, session->authHashAlg);
+    CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     // add old digest
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     // add commandCode
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     // add the byte of writtenState
-    CryptDigestUpdateInt(&hashState, sizeof(TPMI_YES_NO), in->writtenSet);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPMI_YES_NO), in->writtenSet);
 
     // complete the digest
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     return TPM_RC_SUCCESS;
 }

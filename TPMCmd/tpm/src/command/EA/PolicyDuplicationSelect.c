@@ -12,12 +12,16 @@
 //      TPM_RC_CPHASH         'nameHash' of 'policySession' is not empty
 TPM_RC
 TPM2_PolicyDuplicationSelect(
-    PolicyDuplicationSelect_In* in  // IN: input parameter list
+    PolicyDuplicationSelect_In* in,   // IN: input parameter list
+    PolicyDuplicationSelect_Out* out  // OUT: Empty
 )
 {
     SESSION*   session;
     HASH_STATE hashState;
     TPM_CC     commandCode = TPM_CC_PolicyDuplicationSelect;
+
+    // Out parameter is not referenced in command action
+    NOT_REFERENCED(out);
 
     // Input Validation
 
@@ -36,41 +40,42 @@ TPM2_PolicyDuplicationSelect(
     // Internal Data Update
 
     // Update name hash
-    session->u1.nameHash.t.size = CryptHashStart(&hashState, session->authHashAlg);
+    session->u1.nameHash.t.size =
+        CryptoHash_HashStart(&hashState, session->authHashAlg);
 
     //  add objectName
-    CryptDigestUpdate2B(&hashState, &in->objectName.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &in->objectName.b);
 
     //  add new parent name
-    CryptDigestUpdate2B(&hashState, &in->newParentName.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &in->newParentName.b);
 
     //  complete hash
-    CryptHashEnd2B(&hashState, &session->u1.nameHash.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u1.nameHash.b);
     session->attributes.isNameHashDefined = SET;
 
     // update policy hash
     // Old policyDigest size should be the same as the new policyDigest size since
     // they are using the same hash algorithm
     session->u2.policyDigest.t.size =
-        CryptHashStart(&hashState, session->authHashAlg);
+        CryptoHash_HashStart(&hashState, session->authHashAlg);
     //  add old policy
-    CryptDigestUpdate2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &session->u2.policyDigest.b);
 
     //  add command code
-    CryptDigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPM_CC), commandCode);
 
     //  add objectName
     if(in->includeObject == YES)
-        CryptDigestUpdate2B(&hashState, &in->objectName.b);
+        CryptoCommon_DigestUpdate2B(&hashState, &in->objectName.b);
 
     //  add new parent name
-    CryptDigestUpdate2B(&hashState, &in->newParentName.b);
+    CryptoCommon_DigestUpdate2B(&hashState, &in->newParentName.b);
 
     //  add includeObject
-    CryptDigestUpdateInt(&hashState, sizeof(TPMI_YES_NO), in->includeObject);
+    CryptoCommon_DigestUpdateInt(&hashState, sizeof(TPMI_YES_NO), in->includeObject);
 
     //  complete digest
-    CryptHashEnd2B(&hashState, &session->u2.policyDigest.b);
+    CryptoCommon_HashEnd2B(&hashState, &session->u2.policyDigest.b);
 
     // set commandCode in session context
     session->commandCode = TPM_CC_Duplicate;

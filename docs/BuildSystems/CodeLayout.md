@@ -18,7 +18,7 @@ subject to [CONTRIBUTING.md](../../CONTRIBUTING.md)
 | Folder   | Description                                          | Maintained? |
 | -------- | ---------------------------------------------------- | :---------: |
 | docs     | These documents                                      | YES         |
-| external | WolfSSL submodule (currently not building correctly) | NO          |
+| external | External dependencies (e.g., googletest submodule)   | YES         |
 | Samples  | Misc Sample TPM applications                         | NO          |
 | scripts  | miscellaneous scripts                                | YES         |
 | TPMCmd   | TPM Reference Code and Library                       | YES         |
@@ -87,10 +87,6 @@ The structure of `TPMCmd/tpm/include`:
 
 ## Tpm Core Library CryptoLibs (TPMCmd/tpm/cryptolibs folder)
 
-The cryptolibs folder contains both maintained code and legacy code that is kept
-for illustration but is not currently maintained.  In particular wolf crypto
-implementations do not correctly build at present.
-
 The structure of `TPMCmd/tpm/cryptolibs`:
 
 | Folder    | Description                           | Maintained? | Replaceable? | Requires TpmBigNum? |
@@ -98,7 +94,6 @@ The structure of `TPMCmd/tpm/cryptolibs`:
 | common    | Core TPM Crypto Interface definitions | YES         | NO           | N/A                 |
 | Ossl      | OpenSSL Crypto Interface layer        | YES         | YES          | YES                 |
 | TpmBigNum | The TPM "Big Number" Math Library     | YES         | YES          | N/A                 |
-| wolf      | WolfSSL Crypto Interface layer        | NO          | YES          | YES                 |
 
 More details about the Crypto design and customization can be found under [Architecture](../architecture/Introduction.md):
 

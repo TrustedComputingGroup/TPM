@@ -211,18 +211,18 @@ TPM2B_NAME* NvGetIndexName(
     // TPMT_NV_PUBLIC_2 to be consistent with the Name of the same index if it
     // has a TPMS_NV_PUBLIC representation.
     buffer = marshalBuffer;
-    dataSize =
-        TPMU_NV_PUBLIC_2_Marshal(&public2.nvPublic2,
-                                 &buffer,
-                                 &bufferSize,
-                                 (UINT32)HandleGetType(nvIndex->publicArea.nvIndex));
+    TPMU_NV_PUBLIC_2_Marshal(&public2.nvPublic2,
+                             &buffer,
+                             &bufferSize,
+                             (UINT32)HandleGetType(nvIndex->publicArea.nvIndex));
+    dataSize = (UINT16)(sizeof(marshalBuffer) - bufferSize);
 
     // hash public area
-    digestSize = CryptHashStart(&hashState, nvIndex->publicArea.nameAlg);
-    CryptDigestUpdate(&hashState, dataSize, marshalBuffer);
+    digestSize = CryptoHash_HashStart(&hashState, nvIndex->publicArea.nameAlg);
+    CryptoHash_DigestUpdate(&hashState, dataSize, marshalBuffer);
 
     // Complete digest leaving room for the nameAlg
-    CryptHashEnd(&hashState, digestSize, &name->b.buffer[2]);
+    CryptoHash_HashEnd(&hashState, digestSize, &name->b.buffer[2]);
 
     // Include the nameAlg
     UINT16_TO_BYTE_ARRAY(nvIndex->publicArea.nameAlg, name->b.buffer);
@@ -344,7 +344,7 @@ TPM_RC NvDefineSpace(TPMI_RH_PROVISION authHandle,
     TPMA_NV attributes = publicInfo->attributes;
     UINT16  nameSize;
 
-    nameSize = CryptHashGetDigestSize(publicInfo->nameAlg);
+    nameSize = CryptoCommon_HashGetDigestSize(publicInfo->nameAlg);
 
     // Input Validation
 
@@ -364,7 +364,8 @@ TPM_RC NvDefineSpace(TPMI_RH_PROVISION authHandle,
         return TPM_RCS_SIZE + blamePublic;
 
     // make sure that the authValue is not too large
-    if(MemoryRemoveTrailingZeros(auth) > CryptHashGetDigestSize(publicInfo->nameAlg))
+    if(MemoryRemoveTrailingZeros(auth)
+       > CryptoCommon_HashGetDigestSize(publicInfo->nameAlg))
         return TPM_RCS_SIZE + blameAuth;
 
     // If an index is being created by the owner and shEnable is

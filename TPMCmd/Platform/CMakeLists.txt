@@ -45,6 +45,13 @@ target_include_directories(Tpm_PlatformLib PUBLIC
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/Tpm_PlatformLib/include>"
 )
 
+# get access to the private TPM headers directly so they don't show up in the
+# usage attributes.  Using an INTERFACE library (Tpm_Private_Headers) doesn't allow
+# private inheritance
+target_include_directories(Tpm_PlatformLib PRIVATE
+    ../tpm/include
+)
+
 # Preprocessor definitions
 target_compile_definitions(Tpm_PlatformLib PRIVATE
     _UNICODE
@@ -68,7 +75,12 @@ target_link_libraries(Tpm_PlatformLib PUBLIC TpmConfiguration::TpmConfiguration)
 target_link_libraries(Tpm_PlatformLib PUBLIC Tpm_Public_Headers::Tpm_Public_Headers)
 target_link_libraries(Tpm_PlatformLib PUBLIC Tpm_Platform_Interface::Tpm_Platform_Interface)
 
-install_and_export_config_targets(${PROJECT_NAME})
+install_and_export_config_targets(${PROJECT_NAME}
+    DEPENDS
+        TpmConfiguration
+        Tpm_Public_Headers
+        Tpm_Platform_Interface
+)
 
 ##############################################################
 # BEGIN --- install the header files provided by this project.

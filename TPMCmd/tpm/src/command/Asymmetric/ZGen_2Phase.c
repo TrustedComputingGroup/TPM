@@ -3,6 +3,9 @@
 
 #if CC_ZGen_2Phase  // Conditional expansion of this file
 
+// The ECC crypto backend must support 2-phase key-exchange.
+MUST_BE_1(ECC_2PHASE_KEY_EXCHANGE_SUPPORTED);
+
 // This command uses the TPM to recover one or two Z values in a two phase key
 // exchange protocol
 //  Return Type: TPM_RC
@@ -40,7 +43,7 @@ TPM2_ZGen_2Phase(ZGen_2Phase_In*  in,  // IN: input parameter list
 
     // if the scheme of keyA is TPM_ALG_NULL, then use the input scheme; otherwise
     // the input scheme must be the same as the scheme of keyA
-    scheme = eccKey->publicArea.parameters.asymDetail.scheme.scheme;
+    scheme = eccKey->publicArea.parameters.eccDetail.scheme.scheme;
     if(scheme != TPM_ALG_NULL)
     {
         if(scheme != in->inScheme)
@@ -52,34 +55,34 @@ TPM2_ZGen_2Phase(ZGen_2Phase_In*  in,  // IN: input parameter list
         return TPM_RCS_SCHEME + RC_ZGen_2Phase_inScheme;
 
     // Input points must be on the curve of keyA
-    if(!CryptEccIsPointOnCurve(eccKey->publicArea.parameters.eccDetail.curveID,
-                               &in->inQsB.point))
+    if(!CryptoEcc_IsPointOnCurve(eccKey->publicArea.parameters.eccDetail.curveID,
+                                 &in->inQsB.point))
         return TPM_RCS_ECC_POINT + RC_ZGen_2Phase_inQsB;
 
-    if(!CryptEccIsPointOnCurve(eccKey->publicArea.parameters.eccDetail.curveID,
-                               &in->inQeB.point))
+    if(!CryptoEcc_IsPointOnCurve(eccKey->publicArea.parameters.eccDetail.curveID,
+                                 &in->inQeB.point))
         return TPM_RCS_ECC_POINT + RC_ZGen_2Phase_inQeB;
 
-    if(!CryptGenerateR(
+    if(!CryptoEcc_GenerateR(
            &r, &in->counter, eccKey->publicArea.parameters.eccDetail.curveID, NULL))
         return TPM_RCS_VALUE + RC_ZGen_2Phase_counter;
 
     // Command Output
 
     result =
-        CryptEcc2PhaseKeyExchange(&out->outZ1.point,
-                                  &out->outZ2.point,
-                                  eccKey->publicArea.parameters.eccDetail.curveID,
-                                  scheme,
-                                  &eccKey->sensitive.sensitive.ecc,
-                                  &r,
-                                  &in->inQsB.point,
-                                  &in->inQeB.point);
+        CryptoEcc_2PhaseKeyExchange(&out->outZ1.point,
+                                    &out->outZ2.point,
+                                    eccKey->publicArea.parameters.eccDetail.curveID,
+                                    scheme,
+                                    &eccKey->sensitive.sensitive.ecc,
+                                    &r,
+                                    &in->inQsB.point,
+                                    &in->inQeB.point);
     if(result == TPM_RC_SCHEME)
         return TPM_RCS_SCHEME + RC_ZGen_2Phase_inScheme;
 
     if(result == TPM_RC_SUCCESS)
-        CryptEndCommit(in->counter);
+        CryptoEcc_EndCommit(in->counter);
 
     return result;
 }
