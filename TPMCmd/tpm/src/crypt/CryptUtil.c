@@ -519,7 +519,8 @@ CryptSecretEncrypt(OBJECT*      encryptKey,  // IN: encryption key object
     if((label == NULL) || (label->size == 0) || (label->buffer[label->size - 1] != 0))
         return TPM_RC_FAILURE;
 
-    // The output secret value has the size of the digest produced by the nameAlg.
+    // The output secret value normally has the size of the digest produced by the nameAlg.
+    // The one exception is for RSA, in the case of an unrestricted key (see below).
     data->t.size = CryptHashGetDigestSize(encryptKey->publicArea.nameAlg);
 
     if(!IS_ATTRIBUTE(encryptKey->publicArea.objectAttributes, TPMA_OBJECT, decrypt))
@@ -529,12 +530,34 @@ CryptSecretEncrypt(OBJECT*      encryptKey,  // IN: encryption key object
 #if ALG_RSA
         case TPM_ALG_RSA:
         {
-            // The encryption scheme is OAEP using the nameAlg of the encrypt key.
-            TPMT_RSA_DECRYPT scheme;
-            scheme.scheme                 = TPM_ALG_OAEP;
-            scheme.details.anySig.hashAlg = encryptKey->publicArea.nameAlg;
+            // The encryption scheme is OAEP, where the hash algorithm is:
+            // - The name alg, if the key's scheme is TPM_ALG_NULL.
+            // - The scheme hash alg, otherwise.
+            // This is an edge case that only exists for unrestricted decryption
+            // keys, because restricted decryption keys must have scheme TPM_ALG_NULL.
+            TPMT_RSA_DECRYPT keyScheme = *(TPMT_RSA_DECRYPT*)&encryptKey->publicArea
+                                              .parameters.rsaDetail.scheme;
 
-            // Create secret data from RNG
+            TPMT_RSA_DECRYPT scheme;
+            scheme.scheme = TPM_ALG_OAEP;
+            switch(keyScheme.scheme)
+            {
+                case TPM_ALG_NULL:
+                    scheme.details.oaep.hashAlg = encryptKey->publicArea.nameAlg;
+                    break;
+                case TPM_ALG_OAEP:
+                    scheme.details.oaep.hashAlg = keyScheme.details.oaep.hashAlg;
+                    break;
+                default:
+                    // The scheme must be OAEP or NULL.
+                    return TPM_RC_SCHEME;
+            }
+
+            // Create secret data from RNG.
+            // The size of the data is always the size of the digest produced
+            // by the OAEP hash algorithm (which may be different from name
+            // algorithm, see above).
+            data->t.size = CryptHashGetDigestSize(scheme.details.oaep.hashAlg);
             CryptRandomGenerate(data->t.size, data->t.buffer);
 
             // Encrypt the data by RSA OAEP into encrypted secret
@@ -696,6 +719,13 @@ CryptSecretDecrypt(OBJECT*      decryptKey,   // IN: decrypt key
             // hash algorithm. It is checked after the decryption is done but, there
             // is no point in doing the decryption if the size is going to be
             // 'wrong' anyway.
+
+            // TODO: we are consuming scheme.details.oaep.hashAlg before checking
+            // that it is OAEP (e.g., *decryptKey* might be an unrestricted key with scheme RSAES).
+            // This is currently impossible because of restricted decryption keys are required to
+            // have scheme TPM_ALG_NULL and this is checked on key creation and load.
+            // However, this code should be refactored to avoid readers having to be aware that
+            // this check occurs in all those locations.
             digestSize = CryptHashGetDigestSize(scheme.details.oaep.hashAlg);
             if(scheme.scheme != TPM_ALG_OAEP || digestSize == 0)
                 return TPM_RC_SCHEME;
@@ -1179,7 +1209,7 @@ CryptGetSignHashAlg(TPMT_SIGNATURE* auth  // IN: signature
     {
 #if ALG_RSA
         // If RSA is supported, both RSASSA and RSAPSS are required
-#  if !defined TPM_ALG_RSASSA || !defined TPM_ALG_RSAPSS
+#  if !ALG_RSASSA || !ALG_RSAPSS
 #    error "RSASSA and RSAPSS are required for RSA"
 #  endif
         case TPM_ALG_RSASSA:

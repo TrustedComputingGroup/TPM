@@ -28,6 +28,10 @@ TPM2_Certify(Certify_In*  in,  // IN: input parameter list
     if(!CryptSelectSignScheme(signObject, &in->inScheme))
         return TPM_RCS_SCHEME + RC_Certify_inScheme;
 
+    // Cannot certify a sequence object
+    if(ObjectIsSequence(certifiedObject))
+        return TPM_RCS_TYPE + RC_Certify_objectHandle;
+
     // Command Output
     // Filling in attest information
     // Common fields

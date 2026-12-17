@@ -1,8 +1,7 @@
 ---
-# Current recommendation is to use only clang-format 19.1.1 (Visual Studio)
-# or 19.1.4 (debian).
-# clang-format 19.1.1 is available in Visual Studio 2022 (Developer Command Prompt v17.13.6)
-# clang-format 19.1.4 is available in Debian 12.10 (sudo apt install clang-19)
+# CI formats with ClangFormat 20, although most recent versions should work as well.
+# clang-format 20.1.8 is available in Visual Studio Enterprise 2022 (VisualStudio.Component.VC.Llvm v17.14.36510.44)
+# clang-format 20.1.2 is available in Ubuntu 24.04 (sudo apt install clang-format-20)
 #
 # Both of these versions handle PPIndent consistently, though differently
 # from older versions.
@@ -101,4 +100,18 @@ WhitespaceSensitiveMacros:
   - LIB_QUOTE
   - LIB_INCLUDE2
   - PROFILE_QUOTE
+---
+Language: JavaScript
+BasedOnStyle: Mozilla
+LineEnding: LF
+InsertNewlineAtEOF: true
+# Bugs w/ ClangFormat's Mozilla style, see:
+# https://developer.mozilla.org/en-US/docs/MDN/Writing_guidelines/Code_style_guide/JavaScript
+SpacesInContainerLiterals: false
+BreakBeforeBraces: Custom
+BraceWrapping:
+    AfterFunction: false
+---
+Language: Json
+DisableFormat: true
 ...

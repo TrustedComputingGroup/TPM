@@ -52,6 +52,11 @@ TPM2_AC_Send(AC_Send_In*  in,  // IN: input parameter list
     // permanent handle.
     else if(HandleGetType(in->authHandle) != TPM_HT_PERMANENT)
         return TPM_RCS_HANDLE + RC_AC_Send_authHandle;
+
+    // Cannot send a sequence object to an attached component
+    if(ObjectIsSequence(object))
+        return TPM_RCS_TYPE + RC_AC_Send_sendObject;
+
     // Make sure that the object to be duplicated has the right attributes
     if(IS_ATTRIBUTE(
            object->publicArea.objectAttributes, TPMA_OBJECT, encryptedDuplication)

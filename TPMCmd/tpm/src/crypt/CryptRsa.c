@@ -381,8 +381,7 @@ static TPM_RC OaepDecode(
     TPM_RC retVal = TPM_RC_SUCCESS;
 
     // Strange size (anything smaller can't be an OAEP padded block)
-    // Also check for no leading 0
-    if((padded->size < (unsigned)((2 * hLen) + 2)) || (padded->buffer[0] != 0))
+    if(padded->size < (unsigned)((2 * hLen) + 2))
         ERROR_EXIT(TPM_RC_VALUE);
     // Use the hash size to determine what to put through MGF1 in order
     // to recover the seedMask
@@ -414,7 +413,11 @@ static TPM_RC OaepDecode(
     if((CryptHashBlock(hashAlg, label->size, (BYTE*)label->buffer, hLen, seedMask))
        != hLen)
         FAIL(FATAL_ERROR_INTERNAL);
-    if(memcmp(seedMask, mask, hLen) != 0)
+    if(!MemoryEqual(seedMask, mask, hLen))
+        ERROR_EXIT(TPM_RC_VALUE);
+
+    // Check for the leading 0x00 byte.
+    if(padded->buffer[0] != 0)
         ERROR_EXIT(TPM_RC_VALUE);
 
     // find the start of the data

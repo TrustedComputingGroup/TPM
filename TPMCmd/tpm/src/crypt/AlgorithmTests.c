@@ -586,15 +586,19 @@ static TPM_RC TestEccSignAndVerify(TPM_ALG_ID scheme, ALGORITHM_VECTOR* toTest)
             LoadEccParameter(&testSig.signature.ecdsa.signatureR, &c_TestEcDsa_r);
             LoadEccParameter(&testSig.signature.ecdsa.signatureS, &c_TestEcDsa_s);
             break;
+#    if ALG_ECSCHNORR
         case TPM_ALG_ECSCHNORR:
             LoadEccParameter(&testSig.signature.ecschnorr.signatureR,
                              &c_TestEcSchnorr_r);
             LoadEccParameter(&testSig.signature.ecschnorr.signatureS,
                              &c_TestEcSchnorr_s);
             break;
+#    endif
+#    if ALG_SM2
         case TPM_ALG_SM2:
             // don't have a test for SM2
             return TPM_RC_SUCCESS;
+#    endif
         default:
             SELF_TEST_FAILURE;
             break;
@@ -676,15 +680,24 @@ static TPM_RC TestEcc(TPM_ALG_ID alg, ALGORITHM_VECTOR* toTest)
             if((toTest == &g_toTest)
                // or this is the only ECC test in the list
                || !(TEST_BIT(TPM_ALG_ECDSA, *toTest)
-                    || TEST_BIT(ALG_ECSCHNORR, *toTest)
-                    || TEST_BIT(TPM_ALG_SM2, *toTest)))
+#    if ALG_ECSCHNORR
+                    || TEST_BIT(TPM_ALG_ECSCHNORR, *toTest)
+#    endif
+#    if ALG_SM2
+                    || TEST_BIT(TPM_ALG_SM2, *toTest)
+#    endif
+                        ))
             {
                 result = TestECDH(alg, toTest);
             }
             break;
         case TPM_ALG_ECDSA:
+#    if ALG_ECSCHNORR
         case TPM_ALG_ECSCHNORR:
+#    endif
+#    if ALG_SM2
         case TPM_ALG_SM2:
+#    endif
             result = TestEccSignAndVerify(alg, toTest);
             break;
         default:
@@ -859,7 +872,9 @@ TestAlgorithm(TPM_ALG_ID alg, ALGORITHM_VECTOR* toTest)
                 break;
             case TPM_ALG_ECDSA:
             case TPM_ALG_ECDH:
+#    if ALG_ECSCHNORR
             case TPM_ALG_ECSCHNORR:
+#    endif
                 //            case TPM_ALG_SM2:
                 if(doTest)
                     result = TestEcc(alg, toTest);

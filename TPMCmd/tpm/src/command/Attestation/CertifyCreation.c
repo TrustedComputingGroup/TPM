@@ -26,6 +26,10 @@ TPM2_CertifyCreation(CertifyCreation_In*  in,  // IN: input parameter list
     OBJECT*          certified  = HandleToObject(in->objectHandle);
     OBJECT*          signObject = HandleToObject(in->signHandle);
     // Input Validation
+    // Cannot certify creation of a sequence object
+    if(ObjectIsSequence(certified))
+        return TPM_RCS_TYPE + RC_CertifyCreation_objectHandle;
+
     if(!IsSigningObject(signObject))
         return TPM_RCS_KEY + RC_CertifyCreation_signHandle;
     if(!CryptSelectSignScheme(signObject, &in->inScheme))

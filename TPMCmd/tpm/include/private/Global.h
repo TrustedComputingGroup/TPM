@@ -182,7 +182,7 @@ typedef struct OBJECT
 // The first four components of this structure are manually set to be the same as
 // the first four components of the object structure. This prevents the object
 // from being inadvertently misused as sequence objects occupy the same memory as
-// a regular object. A debug check is present to make sure that the offsets are
+// a regular object. Object.c contains compile-time checks that the offsets are
 // what they are supposed to be.
 // NOTE: In a future version, this will probably be renamed as SEQUENCE_OBJECT
 typedef struct HASH_OBJECT
@@ -1082,9 +1082,6 @@ EXTERN STATE_RESET_DATA gr;
 
 #  define NV_WRITE_PERSISTENT(to, from) \
       NvWrite(offsetof(PERSISTENT_DATA, to), sizeof(gp.to), &from)
-
-#  define CLEAR_PERSISTENT(item) \
-      NvClearPersistent(offsetof(PERSISTENT_DATA, item), sizeof(gp.item))
 
 #  define NV_SYNC_PERSISTENT(item) NV_WRITE_PERSISTENT(item, gp.item)
 

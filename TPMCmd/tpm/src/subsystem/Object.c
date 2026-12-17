@@ -7,6 +7,26 @@
 #include "Tpm.h"
 #include "Marshal.h"
 
+// A sequence object occupies an ordinary object slot, so it has to fit in one,
+// and the fields the two types share have to land on the same offsets. Both
+// properties are relied on by the casts and partial copies below and in
+// ContextSave.c, so they are checked here rather than left to comments.
+MUST_BE(sizeof(HASH_OBJECT) <= sizeof(OBJECT));
+// ObjectContextLoad reads 'attributes' before it knows which of the two types it
+// has, which only works if that field starts at offset zero in both.
+MUST_BE(offsetof(OBJECT, attributes) == 0);
+MUST_BE(offsetof(HASH_OBJECT, attributes) == 0);
+MUST_BE(offsetof(HASH_OBJECT, type) == offsetof(OBJECT, publicArea.type));
+MUST_BE(offsetof(HASH_OBJECT, nameAlg) == offsetof(OBJECT, publicArea.nameAlg));
+MUST_BE(offsetof(HASH_OBJECT, objectAttributes)
+        == offsetof(OBJECT, publicArea.objectAttributes));
+MUST_BE(offsetof(HASH_OBJECT, auth) == offsetof(OBJECT, publicArea.authPolicy));
+// A saved sequence context is restored as the bytes preceding 'state' plus an
+// import of 'state' itself, so a member added after 'state' would silently not
+// be restored. Requiring 'state' to be last makes that a build break instead.
+MUST_BE(offsetof(HASH_OBJECT, state) + sizeof(((HASH_OBJECT*)0)->state)
+        == sizeof(HASH_OBJECT));
+
 //** Functions
 
 //*** ObjectFlush()
@@ -16,7 +36,7 @@
 // Note: This could be converted to a macro.
 void ObjectFlush(OBJECT* object)
 {
-    object->attributes.occupied = CLEAR;
+    MemorySet((BYTE*)object, 0, sizeof(OBJECT));
 }
 
 //*** ObjectSetInUse()
@@ -194,8 +214,8 @@ OBJECT* FindEmptyObjectSlot(TPMI_DH_OBJECT* handle  // OUT: (optional)
         {
             if(handle)
                 *handle = i + TRANSIENT_FIRST;
-            // Initialize the object attributes
-            MemorySet(&object->attributes, 0, sizeof(OBJECT_ATTRIBUTES));
+            // Initialize the object
+            ObjectFlush(object);
             object->hierarchy = TPM_RH_NULL;
             return object;
         }
@@ -414,11 +434,6 @@ static HASH_OBJECT* AllocateSequenceSlot(
 {
     HASH_OBJECT* object = (HASH_OBJECT*)ObjectAllocateSlot(newHandle);
     //
-    // Validate that the proper location of the hash state data relative to the
-    // object state data. It would be good if this could have been done at compile
-    // time but it can't so do it in something that can be removed after debug.
-    MUST_BE(offsetof(HASH_OBJECT, auth) == offsetof(OBJECT, publicArea.authPolicy));
-
     if(object != NULL)
     {
 
@@ -546,11 +561,13 @@ void ObjectTerminateEvent(void)
     HASH_OBJECT* hashObject;
     int          count;
     BYTE         buffer[MAX_DIGEST_SIZE];
-    //
+
+    // Will trigger failure if g_DRTMHandle is invalid, and this function
+    // becomes a no-op after that.
     hashObject = (HASH_OBJECT*)HandleToObject(g_DRTMHandle);
 
     // Don't assume that this is a proper sequence object
-    if(hashObject->attributes.eventSeq)
+    if(hashObject && hashObject->attributes.eventSeq)
     {
         // If it is, close any open hash contexts. This is done in case
         // the cryptographic implementation has some context values that need to be
@@ -560,7 +577,8 @@ void ObjectTerminateEvent(void)
         {
             CryptHashEnd(&hashObject->state.hashState[count], 0, buffer);
         }
-        // Flush sequence object
+        // Flush sequence object. If this fails, the calling code will
+        // check for failure mode.
         FlushObject(g_DRTMHandle);
     }
     g_DRTMHandle = TPM_RH_UNASSIGNED;
@@ -582,12 +600,16 @@ OBJECT* ObjectContextLoad(
     // Try to allocate a slot for new object
     if(newObject != NULL)
     {
-        // Copy the first part of the object
-        MemoryCopy(newObject, object, offsetof(HASH_OBJECT, state));
+        // The attributes are the first member of both OBJECT and HASH_OBJECT,
+        // so they can be read before it is known which one was saved.
+        MemoryCopy(newObject, object, sizeof(OBJECT_ATTRIBUTES));
         // See if this is a sequence object
         if(ObjectIsSequence(newObject))
         {
-            // If this is a sequence object, import the data
+            // Copy the fields that precede the running state, then import the
+            // state itself. Anything placed after 'state' in HASH_OBJECT would
+            // not be restored here.
+            MemoryCopy(newObject, object, offsetof(HASH_OBJECT, state));
             SequenceDataImport((HASH_OBJECT*)newObject, (HASH_OBJECT_BUFFER*)object);
         }
         else
@@ -610,8 +632,8 @@ BOOL FlushObject(TPMI_DH_OBJECT handle  // IN: handle to be freed
     UINT32 index = handle - TRANSIENT_FIRST;
     // checks for underflow due to unsigned math
     pAssert_BOOL(index < MAX_LOADED_OBJECTS);
-    // Clear all the object attributes
-    MemorySet((BYTE*)&(s_objects[index].attributes), 0, sizeof(OBJECT_ATTRIBUTES));
+    // Clear the entire object slot
+    ObjectFlush(&s_objects[index]);
     return TRUE;
 }
 
@@ -632,15 +654,15 @@ void ObjectFlushHierarchy(TPMI_RH_HIERARCHY hierarchy  // IN: hierarchy to be fl
             {
                 case TPM_RH_PLATFORM:
                     if(s_objects[i].attributes.ppsHierarchy == SET)
-                        s_objects[i].attributes.occupied = FALSE;
+                        ObjectFlush(&s_objects[i]);
                     break;
                 case TPM_RH_OWNER:
                     if(s_objects[i].attributes.spsHierarchy == SET)
-                        s_objects[i].attributes.occupied = FALSE;
+                        ObjectFlush(&s_objects[i]);
                     break;
                 case TPM_RH_ENDORSEMENT:
                     if(s_objects[i].attributes.epsHierarchy == SET)
-                        s_objects[i].attributes.occupied = FALSE;
+                        ObjectFlush(&s_objects[i]);
                     break;
                 default:
                     FAIL(FATAL_ERROR_INTERNAL);
